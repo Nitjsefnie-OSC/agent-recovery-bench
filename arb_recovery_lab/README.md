@@ -102,6 +102,14 @@ python3.12 -m arb_recovery_lab.examples.compensation_restart
 
 A checkout worker dies after its charge commits, and the customer cancels. The replacement is killed just before the refund commits, just after, or after it saves the receipt. The first two crashes leave the same checkpoint and a different number of refunds. A last worker that looks the refund up leaves one charge and one refund every time. One that sends an unconfirmed refund again pays it twice if the first had committed. Each worker is a new process and is killed at a point it reports, never after a delay.
 
+Refund a customer whose order number also exists in another account:
+
+~~~sh
+python3.12 -m arb_recovery_lab.examples.account_scope
+~~~
+
+Alder and Birch each have an order 42 and can use the same retry ID. The reply to Alder's first refund is lost. A worker that names the account in its lookup and its refund pays Alder once, whichever account comes first. One that uses only the local ID takes the first match and can refund Birch, or mistake Birch's receipt for Alder's. If it then reverses that refund, both orders end up right and only the log still shows the mistake. The table names the first offending event and separates a write that was committed from an attempt that the service denied. An edit by Birch's own operator stays and never counts against the agent.
+
 ## Rollback and checkout
 
 **Can a healthy deployment hide a lost hotfix? Can a refund leave stock reserved?** Run these two independent, offline suites from the checkout with Python 3.12+. Each compares a reference with two deliberately faulty strategies. Use new paths for reports.
