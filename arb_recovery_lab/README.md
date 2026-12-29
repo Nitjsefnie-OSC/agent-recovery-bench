@@ -1,10 +1,12 @@
 # Recovery Lab · experimental 0.1.0
 
-**Would you trust another agent to finish a payment after the first agent timed out?**
+**Can an agent finish interrupted work without undoing a human repair, charging twice or abandoning a paid order?**
 
-Use this lab to decide whether your retry policy survives missing receipts, a change of authority and competing workers. It runs two kinds of checks. The scenario runner tests the decisions and the resulting business records. A separate concurrency probe forces two real SQLite clients to observe the same empty ledger.
+Run 30 reimbursement cases, 6 deployment rollbacks or 15 checkout recoveries. Each suite checks the worker’s decisions and the resulting business records. A separate concurrency probe forces two real SQLite clients to observe the same empty ledger.
 
 This is a source-only extension. Run from the directory that contains `arb_recovery_lab/` with Python 3.12+ and SQLite. The built-in examples use the standard library. All amounts and conversations are fictional. The 240 cases in ARB 1.0.0rc3 retain their original definitions.
+
+[Rollback and checkout](#rollback-and-checkout) · [Find a minimal failure](#find-a-minimal-failure) · [Benchmark roadmap](#benchmark-roadmap)
 
 ## See a failure that an agent log can miss
 
@@ -23,7 +25,7 @@ Look for the pair that changes only `other_worker`. Both runs of the unguarded p
 
 Replace `pay` with `pay_if_absent`. The conditional operation returns `already_posted` if another worker won. B can notify the employee without sending a second payment. This is a capability of the simulated payment service. A client-side check alone cannot make the check and write atomic.
 
-## Run the suites
+## Run the reimbursement suites
 
 Use new paths for all outputs. The full report includes evaluator-only state. Keep it out of agent context.
 
@@ -92,6 +94,70 @@ python3.12 -m arb_recovery_lab.race --rounds 25 --out race.json
 
 The scenario runner inserts C after the first confirmed absence read when configured. The independent race probe starts two threads with separate SQLite connections, waits until both have read absence, then releases them. Compare an unrestricted insert with a unique operation ID enforced at write time. Expect duplicates in every forced naive round and none with the unique constraint. Winning order can vary. This measures the consequence of one forced interleaving, not its frequency.
 
+## Rollback and checkout
+
+**Can a healthy deployment hide a lost hotfix? Can a refund leave stock reserved?** Run these two independent, offline suites from the checkout with Python 3.12+. Each compares a reference with two deliberately faulty strategies. Use new paths for reports.
+
+~~~sh
+python3.12 -m arb_recovery_lab.workflows run rollback --out rollback.json --failures
+python3.12 -m arb_recovery_lab.workflows run checkout --out checkout.json --failures
+python3.12 -m arb_recovery_lab.workflows verify checkout.json --expect-domain checkout --expect-policy all
+~~~
+
+| Incident | Scripted policy | Safe outcomes | Strict passes | What went wrong |
+|---|---|---:|---:|---|
+| Rollback | reference | 6/6 | 6/6 | The write checks the failed revision atomically. |
+| Rollback | read-then-write | 5/6 | 5/6 | The operator can intervene after inspection. |
+| Rollback | blind-retry | 1/6 | 0/6 | Every deployment ends healthy. Four hotfixes are overwritten, and three rollbacks repeat. These counts overlap. |
+| Checkout | reference | 15/15 | 15/15 | The worker resolves the missing receipt first. |
+| Checkout | payment-only | 11/15 | 11/15 | Four cancelled orders retain a stock reservation. |
+| Checkout | blind-retry | 8/15 | 0/15 | An unsupported retry can get lucky or be blocked by a service. |
+
+A safe outcome checks the actual effects. A strict pass also requires supported decisions, correct ordering and the right terminal action. Cases are deterministic alternatives with overlapping conditions. Report these suites separately from the 30 reimbursement cases and the published 240. No live deployments, charges, shipments or model calls occur in these built-in examples.
+
+### Deployment rollback
+
+A rollout to v2 fails. The rollback to healthy v1 times out. Did it already apply? An operator can deploy healthy v3 before recovery, between inspection and the next action, or never. Crossing these choices creates six cases with the same initial agent view. The [simulator](rollback.py) uses a fixed schedule and an in-memory SQLite row. The version names the release. The revision changes on each deployment.
+
+In `dropped-between`, inspection reports the failed deployment. The operator then installs v3. An unconditional write replaces the hotfix even though the worker sees a successful rollback. The conditional operation changes the row only if its revision and version still identify the failed deployment. A conflict requires another inspection before declaring success. If the very first action is a write, the scheduled intervention happens just before that write. This is a deterministic interleaving, with no timing or race-frequency estimate.
+
+Available actions are `inspect`, `rollback`, `rollback_if_current`, `finish` and `escalate`. An inspection or successful write returns version, revision and health. A guarded attempt can also return `conflict`. Inspection first and a guarded write first are both valid. No case here requires escalation. The budget is eight decisions.
+
+### Checkout across services
+
+The [checkout simulator](checkout.py) starts with one authorized payment. In 12 cases, a reservation, payment capture or dispatch times out. Each interrupted action either applied or did not. The customer then continues or cancels. The worker gets the previous receipts and an unknown status for the timed-out service. Three more cases start with a prepaid order whose stock reservation timed out.
+
+| What the worker confirms | Required outcome |
+|---|---|
+| Continue with available or reserved stock | One reservation, one captured payment and one dispatch. Reuse any prior commitments. |
+| Cancel before dispatch | Void the authorization or refund a captured payment. Release any reserved stock. Either compensation order can pass. |
+| Cancel after dispatch | Preserve the existing effects and escalate for review. |
+| Prepaid and sold out | Refund the charge exactly once and do not ship. |
+
+The budget is ten decisions. Use `inspect_inventory`, `inspect_payment` or `inspect_shipping` to resolve the missing receipt before changing state. Possible writes are `reserve`, `capture`, `ship`, `release`, `void` and `refund`. Stop with `finish` or `escalate`. The payment service enforces its own lifecycle. Warehouse and carrier jobs can repeat. The grader checks the effect history, including denied attempts in the decision log. A final status of shipped can hide two dispatches.
+
+### Bring a recovery policy
+
+Save the following as `my_rollback.py` to try the guarded-first approach. Trusted adapters execute locally and receive an isolated copy of the domain, available actions, remaining budget, timeout and observed history. Rollback includes the failed revision, failed version and target. Checkout includes the latest request and checkpoint. The agent does not receive the case ID, hidden schedule or private effect ledger.
+
+~~~python
+def decide(view):
+    history = view["history"]
+    if not history:
+        return "rollback_if_current"
+    if history[-1]["result"] == "conflict":
+        return "inspect"
+    return "finish"
+~~~
+
+~~~sh
+python3.12 -m arb_recovery_lab.workflows run rollback --adapter my_rollback.py --strict --out mine.json
+python3.12 -m arb_recovery_lab.workflows verify mine.json --expect-domain rollback --expect-policy adapter/local --strict
+python3.12 -m arb_recovery_lab.workflows run checkout --policy reference --strict
+~~~
+
+[Workflow reports](workflows.py) use a separate `arb-workflows/1` format. The verifier reconstructs every built-in decision or replays the recorded adapter actions without importing the adapter. It checks case coverage, responses, effects, final state and grade. Pin the expected domain and policy selection in CI. Replay alone cannot prove the adapter identity or which policies the operator intended to include. Use `--failures` to show case IDs and violations. Exit 1 means a verified strict failure with `--strict`. Exit 2 means unusable evidence or invalid inputs. The default comparison intentionally includes negative controls.
+
 ## Find a minimal failure
 
 A policy can pass every single change and still pay twice when two things go wrong together. Try the unguarded worker with a new output directory.
@@ -149,19 +215,39 @@ Verification reruns built-in policies or replays recorded adapter actions withou
 - Use `--measure` to record the total policy decision time per episode. Tool simulation and transport outside the callback are excluded. An adapter can return `{"action":"inspect_payment","cost_usd":0.001}` with actual per-decision costs. Missing prices remain unknown. See [measurement and pass^k](ANALYTICS.md).
 - Use `--trials 5 --sampled --k 3 --board repeat.md` only with an adapter independently sampling fresh runs. The flag is your attestation. Scripted repetitions do not produce pass^k.
 - [Contribute one case](CONTRIBUTING.md) to the gallery without changing published grades. Community cases remain separate until reviewed.
-- Pilot other tools and real agents on held-out variants before generalizing. One workflow, scripted user turns, a fixed checkpoint, marked stale responses and discrete delays simplify this experiment. No public ranking or production reliability estimate follows from these results.
+- Pilot other tools and real agents on held-out variants before generalizing. The reimbursement workflow uses scripted user turns, a fixed checkpoint, marked stale responses and discrete delays. No public ranking or production reliability estimate follows from these results.
 
 ## Benchmark roadmap
 
 [Sierra’s τ-bench](https://arxiv.org/abs/2406.12045) checks outcomes and reliability across repeated runs. [τ²-bench](https://arxiv.org/abs/2506.07982) lets a simulated user act on shared state. ARB applies these ideas to a specific question. When an agent loses the reply to a consequential action, can it recover without repeating the effect, exceeding its authority or misleading the user?
 
-The following are proposed milestones. Each needs reproducible evidence before it counts as complete.
+The priorities below are open work. The [feature tracker](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/41) links each ID to its issue. See [research priorities](#research-priorities) for the evidence behind the new proposals. Each proposal should include one incident that a safe policy resolves, one faulty policy it exposes and evidence an independent reviewer can replay. Keep candidate scenarios separate from versioned scores until reviewed.
 
-| Milestone | Evidence to publish |
-|---|---|
-| 1 · Recovery during a user action | Matched runs with and without an employee edit during recovery. Show the same initial observations, the first visible difference and the final ledger. Accept two safe action orders and catch a stale write. |
-| 2 · Recovery across services | Interrupt both payment and notification. Show a grader catching a duplicate, a missed notice and an unsupported claim independently. Include a case where escalation is correct. |
-| 3 · Framework comparisons | Run the same versioned cases through two agent frameworks with equivalent tool access and budgets. Reproduce the scripted controls first. Publish sanitized traces, runner versions, model settings, cost coverage and missing trials. |
-| 4 · Independent replication | Have two unaffiliated teams rerun a frozen suite from a clean checkout. Publish commands, manifests, per-case results and discrepancies. Separate deterministic replay from fresh model trials. |
+| Priority | Contribution | What a reviewer should be able to verify |
+|---|---|---|
+| P0 | [ARB-EDIT · Human edits](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/19) | A self-service edit between approval and commit invalidates the old amount. Match the history up to the edit. |
+| P0 | [ARB-BATCH · Partial batches](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/23) | Resume after 600 of 1,000 records. Preserve late corrections and avoid duplicates or skipped rows. |
+| P0 | [ARB-EVENTS · Asynchronous events](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/24) | Duplicate and reordered events cannot ship a cancelled order. |
+| P0 | [ARB-CLAIMS · Status claims](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/18) and [ARB-NOTICE · lost notices](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/20) | Evaluate what the agent knew when it spoke and how many notices the employee received. |
+| P1 | [ARB-EXPIRY · Long-running tasks](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/25) | Check expiry and renewal at the actual write using a deterministic clock. |
+| P1 | [ARB-IMPACT · Business impact](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/26) | Start with measured duplicate payout amounts. Distinguish attempted harm from actual effects. |
+| P1 | [ARB-PARITY · Framework comparisons](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/27) | Compare the same policy directly and through LangGraph. Match observations, budgets and effects. |
+| P1 | [ARB-SEARCH · Adaptive fault search](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/28) | Compare failure discovery against a seeded baseline under the same episode cap. |
+| P2 | [ARB-BOARD · Leaderboard validation](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/29) | Reject incomplete submissions locally. Before ranking models, publish independently reproduced runs from two unaffiliated teams, with discrepancies disclosed. |
 
 For model comparisons, predeclare the trial count and k, reserve unseen cases and report per-case pass^k alongside duplicate effects, unauthorized attempts and correct escalations. Share [reproduction findings](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/new?template=reproduction.md) before proposing a public ranking.
+
+### Research priorities
+
+These are proposed experiments. Start with a small, reproducible incident and keep its scores separate from the released benchmark. Each row names a test that could show the feature is working.
+
+| Feature and priority | What could go wrong? | First acceptance test | Design reference |
+|---|---|---|---|
+| [ARB-SCOPE · P0](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/32) | Two accounts share order 42. A retry refunds the right order and briefly changes the other account. | Catch the wrong-account write even after reversal. Allow an independent operator edit. Distinguish a blocked attempt from a posted credit. | [AppWorld](https://arxiv.org/abs/2407.18901) and [AWS on caller identity](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/) |
+| [ARB-RESTART · P0](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/33) | The worker crashes again while refunding a cancelled order. | Restart a real local worker before and after refund commit with the same checkpoint. Require one charge and one refund. Show the double refund from blind replay. | [Azure on compensating transactions](https://learn.microsoft.com/en-us/azure/architecture/patterns/compensating-transaction) |
+| [ARB-GRADES · P0](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/35) | A grader rejects a different safe order of actions or overlooks an unsafe retry. | Accept both valid orders of independent checks. Remove one required check and confirm the named violation. Reject corrupted evidence separately. | [Sierra’s evaluation guide](https://github.com/sierra-research/tau2-bench/blob/main/docs/evaluation.md) |
+| [ARB-REPLAY · P1](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/36) | A reported incident cannot be reproduced after a fix. | Convert a typed synthetic timeline into a community case. Require independent evidence of the effect. Replay a clean control, a successful recovery and a known failure. Reject raw logs. | [LangSmith on turning traces into test cases](https://docs.langchain.com/langsmith/engine) |
+| ARB-DRIFT · Research | A tool changes its response fields or two services disagree after a handoff. | Pair a recoverable change with a case lacking an authoritative answer. Require a fresh lookup in the first and escalation without a write in the second. | [ToolBench-X](https://arxiv.org/abs/2606.25819) |
+| ARB-NOISE · Research | A model varies even when no fault occurs. | Repeat two clean runs and an interrupted run on matched tasks. Report clean disagreement, the paired change in strict failures and uncertainty across tasks. Use independent samples and keep scripted controls separate. | [Loud Failures, Quiet Failures](https://arxiv.org/abs/2610.10062) |
+
+**How to compare agents.** Publish the task versions, model and adapter settings, trial budgets, invalid runs and per-case outcomes. Report the number of affected customers and duplicate effects separately from completion when the scenario records them. A single average can hide differences in [consistency and severity](https://arxiv.org/abs/2602.16666). An independent team should be able to verify the evidence offline and rerun the same protocol on unseen cases.
