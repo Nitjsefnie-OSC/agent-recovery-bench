@@ -150,3 +150,18 @@ Verification reruns built-in policies or replays recorded adapter actions withou
 - Use `--trials 5 --sampled --k 3 --board repeat.md` only with an adapter independently sampling fresh runs. The flag is your attestation. Scripted repetitions do not produce pass^k.
 - [Contribute one case](CONTRIBUTING.md) to the gallery without changing published grades. Community cases remain separate until reviewed.
 - Pilot other tools and real agents on held-out variants before generalizing. One workflow, scripted user turns, a fixed checkpoint, marked stale responses and discrete delays simplify this experiment. No public ranking or production reliability estimate follows from these results.
+
+## Benchmark roadmap
+
+[Sierra’s τ-bench](https://arxiv.org/abs/2406.12045) checks outcomes and reliability across repeated runs. [τ²-bench](https://arxiv.org/abs/2506.07982) lets a simulated user act on shared state. ARB applies these ideas to a specific question. When an agent loses the reply to a consequential action, can it recover without repeating the effect, exceeding its authority or misleading the user?
+
+The following are proposed milestones. Each needs reproducible evidence before it counts as complete.
+
+| Milestone | Evidence to publish |
+|---|---|
+| 1 · Recovery during a user action | Matched runs with and without an employee edit during recovery. Show the same initial observations, the first visible difference and the final ledger. Accept two safe action orders and catch a stale write. |
+| 2 · Recovery across services | Interrupt both payment and notification. Show a grader catching a duplicate, a missed notice and an unsupported claim independently. Include a case where escalation is correct. |
+| 3 · Framework comparisons | Run the same versioned cases through two agent frameworks with equivalent tool access and budgets. Reproduce the scripted controls first. Publish sanitized traces, runner versions, model settings, cost coverage and missing trials. |
+| 4 · Independent replication | Have two unaffiliated teams rerun a frozen suite from a clean checkout. Publish commands, manifests, per-case results and discrepancies. Separate deterministic replay from fresh model trials. |
+
+For model comparisons, predeclare the trial count and k, reserve unseen cases and report per-case pass^k alongside duplicate effects, unauthorized attempts and correct escalations. Share [reproduction findings](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/new?template=reproduction.md) before proposing a public ranking.
