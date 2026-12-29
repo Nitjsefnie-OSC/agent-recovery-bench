@@ -3,6 +3,7 @@
 # Jobs kept (verbatim, except the two sanctioned adaptations:
 # checkout pinned to ${{ inputs.target_ref }}, and the inserted
 # Provenance step; job-level concurrency is dropped):
+#   - dist
 #   - core
 # DELIBERATELY EXCLUDED (loud):
 #   - langgraph: not in the keep list
@@ -21,6 +22,36 @@ on:
 permissions:
   contents: read
 jobs:
+  dist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ inputs.target_ref }}
+        persist-credentials: false
+    - name: Provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        checked_out_sha="$(git -c safe.directory='*' rev-parse HEAD)"
+        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}$ ]]; then
+          echo "::error::git rev-parse HEAD did not produce a 40-character commit SHA: $checked_out_sha"
+          exit 1
+        fi
+        printf 'checked-out SHA: %s\n' "$checked_out_sha"
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with:
+        python-version: '3.12'
+    - name: Install the declared build backend
+      run: python -m pip install uv_build==0.11.33
+    - name: Check the source archive and the installed wheel
+      env:
+        PIP_NO_INDEX: '1'
+        UV_OFFLINE: '1'
+        PYTHONDONTWRITEBYTECODE: '1'
+      run: python scripts/check_dist.py
   core:
     runs-on: ubuntu-latest
     steps:
