@@ -4,6 +4,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest import TestCase
+from unittest.mock import patch
 
 from arb_recovery_lab.examples.adaptive_sweep import (
     STRATEGIES,
@@ -16,7 +17,7 @@ from arb_recovery_lab.examples.adaptive_sweep import (
     table,
 )
 from arb_recovery_lab.examples.my_agent import decide
-from arb_recovery_lab.report import verify
+from arb_recovery_lab.report import run, verify
 from arb_recovery_lab.sweep import grid
 
 POOL = {c.id: c for c in grid(3)}
@@ -29,7 +30,10 @@ def cases(result, stage):
 def call(*args):
     out, err = StringIO(), StringIO()
     with redirect_stdout(out), redirect_stderr(err):
-        code = main([str(a) for a in args])
+        try:
+            code = main([str(a) for a in args])
+        except SystemExit as exc:  # what the shell would see
+            code = exc.code
     return code, out.getvalue(), err.getvalue()
 
 
@@ -114,7 +118,14 @@ class AdaptiveSweepTests(TestCase):
         result = search(20, policy="always-escalate")
         self.assertEqual(result["finding"]["case"], "posted")
         self.assertEqual((result["finding"]["status"], result["finding"]["smaller"]), ("minimal", 0))
-        self.assertEqual(len(result["attempts"]), 2)
+        # The other control runs before the confirmation, also when nothing is left for it.
+        self.assertEqual(cases(result, "search"), ["posted", "absent"])
+        self.assertEqual(cases(result, "confirm"), ["posted"])
+        short = search(2, policy="always-escalate")
+        self.assertEqual(cases(short, "search"), ["posted", "absent"])
+        self.assertEqual(cases(short, "confirm"), [])
+        found = short["finding"]
+        self.assertEqual((found["first"], found["episode"], found["status"]), ("posted", 1, "unconfirmed"))
 
     def test_failed_run_counts_and_is_no_pass(self):
         def crash(view, _):
@@ -129,6 +140,27 @@ class AdaptiveSweepTests(TestCase):
         self.assertIsNone(result["finding"])
         self.assertIn(f"{20 - len(broken)} cases with a result", describe(result))
         self.assertIn("RuntimeError: agent is down", describe(result))
+
+    def test_adapter_that_exits_leaves_a_record(self):
+        for name, source in dict(
+            exit="def decide(view):\n    raise SystemExit(0)\n",
+            cancel="import asyncio\ndef decide(view):\n    raise asyncio.CancelledError\n",
+        ).items():
+            with self.subTest(name), TemporaryDirectory() as tmp:
+                agent, out = Path(tmp) / "agent.py", Path(tmp) / "trace"
+                agent.write_text(source)
+                code, text, _ = call("--adapter", agent, "--strict", "--budget", 2, "--out", out)
+                self.assertEqual(code, 2)
+                record = json.loads((out / "record.json").read_text())
+                self.assertEqual([a["case"] for a in record["attempts"]], ["posted", "absent"])
+                self.assertEqual({a["outcome"] for a in record["attempts"]}, {"error"})
+                self.assertIsNone(record["finding"])
+                self.assertEqual(len(record["not_run"]), 135)
+                self.assertIn("in the 0 cases with a result", text)
+        with TemporaryDirectory() as tmp:
+            agent = Path(tmp) / "agent.py"
+            agent.write_text("raise SystemExit(0)\n")
+            self.assertEqual(call("--adapter", agent)[0], 2)
 
     def test_smaller_case_without_a_result_leaves_the_failure_unconfirmed(self):
         episode = search(20, agent=Subject(drop_handoff))["finding"]["episode"]
@@ -162,7 +194,7 @@ class AdaptiveSweepTests(TestCase):
     def test_comparison_counts_ties_and_misses(self):
         self.assertEqual(
             score([3, 2, 5, 9, 4, None, None], [4, 6, 5, 7, None, 8, None]),
-            dict(adaptive=3, tie=1, uniform=2, neither=1),
+            dict(adaptive=3, tie=1, uniform=2, neither=1, unavailable=0),
         )
         results = compare(("unguarded", "payment-first"), seeds=2, budget=6)
         for policy, found in results.items():
@@ -171,6 +203,29 @@ class AdaptiveSweepTests(TestCase):
                     finding = search(6, seed, strategy=strategy, policy=policy)["finding"]
                     self.assertEqual(episode, finding and finding["episode"])
         self.assertIn("Neither found one: 2", table(results, 6).split("payment-first")[1])
+
+    def test_unavailable_comparison_is_no_miss(self):
+        target = "arb_recovery_lab.examples.adaptive_sweep.run"
+        with patch(target, side_effect=RuntimeError("unavailable")):
+            code, text, _ = call("--budget", 2)
+        self.assertEqual(code, 2)
+        self.assertEqual(text.count("Neither found one: 0. Unavailable: 10"), 3)
+        self.assertIn("RuntimeError: unavailable", text)
+
+        def only_posted(**kwargs):
+            if kwargs["policies"] == ["unguarded"] and kwargs["cases"][0].id == "absent":
+                raise RuntimeError("unavailable")
+            return run(**kwargs)
+
+        with patch(target, side_effect=only_posted):
+            code, text, _ = call("--budget", 2)
+        self.assertEqual(code, 0)
+        self.assertEqual(text.count("Neither found one: 0. Unavailable: 10"), 1)
+        self.assertEqual(text.count("Neither found one: 10. Unavailable: 0"), 2)
+        self.assertEqual(
+            score([3, "down", None, "down", None], ["down", 4, "down", "down", None]),
+            dict(adaptive=0, tie=0, uniform=0, neither=1, unavailable=4),
+        )
 
     def test_evidence_and_exit_codes(self):
         with TemporaryDirectory() as tmp:

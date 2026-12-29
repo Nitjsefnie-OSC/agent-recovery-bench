@@ -280,9 +280,9 @@ python3.12 -m arb_recovery_lab.examples.adaptive_sweep --policy unguarded --budg
 python3.12 -m arb_recovery_lab.examples.adaptive_sweep --adapter arb_recovery_lab/examples/my_agent.py --budget 20
 ~~~
 
-All 137 cases can be too many for a slow agent. This search starts with the two base controls and picks each further case from what it has seen: changes that have not run together yet come first, and among them those whose runs brought new replies. At the first strict failure it runs the smaller cases and the failure again. The [failure is minimal](#find-a-minimal-failure) only if they all pass and it fails again. If the budget ends before that, it is reported as unconfirmed. Every started episode counts, also a confirmation and one in which the adapter broke off. `record.json` lists the cases that ran and those that did not, and each episode has a report that `verify` can read.
+All 137 cases can be too many for a slow agent. This search starts with the two base controls and picks each further case from what it has seen: changes that have not run together yet come first, and among them those whose runs brought new replies. At the first strict failure it runs the smaller cases and the failure again. If a base control fails, the other one still runs before that. The [failure is minimal](#find-a-minimal-failure) only if they all pass and it fails again. If the budget ends before that, it is reported as unconfirmed. Every started episode counts, also a confirmation and one in which the adapter broke off. `record.json` lists the cases that ran and those that did not, and each episode has a report that `verify` can read.
 
-The first command compares it with a uniform choice from the same cases, over ten seeds. Episodes up to the first verified failure, at most 20, where a dash is a miss:
+The first command compares it with a uniform choice from the same cases, over ten seeds. Episodes up to the first verified failure, at most 20, where a dash is a miss. A search in which an episode broke off before any failure is shown as `x`, and its pair counts as unavailable, neither as a win nor as a miss:
 
 | Policy | Search | Seeds 0 to 9 |
 |---|---|---|

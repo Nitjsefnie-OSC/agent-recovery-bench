@@ -12,8 +12,9 @@ earlier run had. The uniform baseline takes the cases in a shuffled order. The
 seed sets that order, which also breaks the ties of the adaptive search.
 
 The search stops at the first strict failure and spends what is left on running
-that case and its smaller cases again. Every started episode counts against the
-budget, also one that the adapter did not survive.
+that case and its smaller cases again. If a control fails, the other one still
+runs before that. Every started episode counts against the budget, also one that
+the adapter did not survive.
 
 Without a policy or an adapter, both strategies are compared on three scripted
 policies. Exit 0 means the search ran, 1 with ``--strict`` a verified failure,
@@ -81,7 +82,9 @@ def attempt(case, stage, policy, agent):
     try:
         report = run(cases=[case], policies=[policy], adapter=agent)
         verify(report)
-    except Exception as exc:
+    except KeyboardInterrupt:
+        raise
+    except BaseException as exc:  # an adapter that exits must not end the search with its own code
         return result | dict(error=f"{type(exc).__name__}: {exc}")
     passed = report["rows"][0]["grade"]["passed"]
     return result | dict(outcome="pass" if passed else "fail", report=report)
@@ -124,6 +127,8 @@ def search(budget, seed=0, *, strategy="adaptive", policy=None, agent=None):
         (controls or left).remove(case)
         if play(case, "search") == "fail":
             episode = len(tried)
+            for control in controls:
+                play(control, "search")
             blamed, last = confirm(case, pool, lambda c: play(c, "confirm"))
             outcomes = {}
             for c, a in tried:
@@ -190,12 +195,17 @@ def describe(result):
 
 
 def compare(policies=DEMO, seeds=10, budget=20):
-    """Episodes up to the first verified failure for each seed, None for a miss."""
+    """Episodes up to the first verified failure for each seed, None for a miss.
+
+    A search in which an episode broke off before any failure has the error instead.
+    """
 
     def episode(job):
         policy, strategy, seed = job
-        finding = search(budget, seed, strategy=strategy, policy=policy)["finding"]
-        return finding and finding["episode"]
+        result = search(budget, seed, strategy=strategy, policy=policy)
+        episode = result["finding"] and result["finding"]["episode"]
+        errors = [a["error"] for a in result["attempts"][:episode] if a["error"]]
+        return errors[0] if errors else episode
 
     jobs = list(product(policies, STRATEGIES, range(seeds)))
     with ThreadPoolExecutor(8) as threads:  # an episode mostly waits for its SQLite file
@@ -207,10 +217,15 @@ def compare(policies=DEMO, seeds=10, budget=20):
 
 
 def score(ours, theirs):
-    """Seed by seed: who found a failure in fewer episodes. A miss is later than any find."""
-    tally = Counter(adaptive=0, uniform=0, tie=0, neither=0)
+    """Seed by seed: who found a failure in fewer episodes. A miss is later than any find.
+
+    A pair with a search that broke off is unavailable and decides nothing.
+    """
+    tally = Counter(adaptive=0, uniform=0, tie=0, neither=0, unavailable=0)
     for a, u in zip(ours, theirs, strict=True):
-        if a is None and u is None:
+        if isinstance(a, str) or isinstance(u, str):
+            tally["unavailable"] += 1
+        elif a is None and u is None:
             tally["neither"] += 1
         elif a == u:
             tally["tie"] += 1
@@ -220,16 +235,25 @@ def score(ours, theirs):
 
 
 def table(results, budget):
-    lines = [f"Episodes up to the first verified failure, at most {budget}. One column for each seed."]
+    lines = [
+        f"Episodes up to the first verified failure, at most {budget}. One column for each seed.",
+        "A dash is a miss, an x a search in which an episode broke off.",
+    ]
+    errors = []
     for policy, found in results.items():
         lines += ["", policy]
         for strategy, episodes in found.items():
-            lines.append(f"  {strategy:9}" + "".join(f"{e or '-':>4}" for e in episodes))
+            shown = ["x" if isinstance(e, str) else e or "-" for e in episodes]
+            lines.append(f"  {strategy:9}" + "".join(f"{e:>4}" for e in shown))
+            errors += [e for e in episodes if isinstance(e, str)]
         tally = score(found["adaptive"], found["uniform"])
         lines.append(
             f"  earlier: adaptive {tally['adaptive']}, uniform {tally['uniform']}. "
-            f"Ties {tally['tie']}. Neither found one: {tally['neither']}"
+            f"Ties {tally['tie']}. Neither found one: {tally['neither']}. "
+            f"Unavailable: {tally['unavailable']}"
         )
+    if errors:
+        lines += ["", f"{len(errors)} searches broke off: {errors[0]}"]
     return "\n".join(lines)
 
 
@@ -261,8 +285,10 @@ def main(argv=None):
         if not (args.policy or args.adapter):
             if args.out or args.strict:
                 raise ValueError("Choose a policy or an adapter for --out and --strict")
-            print(table(compare(budget=args.budget), args.budget))
-            return 0
+            results = compare(budget=args.budget)
+            print(table(results, args.budget))
+            scores = [score(found["adaptive"], found["uniform"]) for found in results.values()]
+            return 0 if any(s.total() > s["unavailable"] for s in scores) else 2
         if args.out and args.out.exists():
             raise ValueError("Choose a new output directory")
         result = search(
@@ -278,8 +304,9 @@ def main(argv=None):
         if result["finding"]:
             return int(args.strict)
         return 2 if any(a["outcome"] == "error" for a in result["attempts"]) else 0
-    except Exception as exc:
-        print(f"Search unavailable: {exc}", file=sys.stderr)
+    except (Exception, SystemExit) as exc:
+        reason = exc if isinstance(exc, Exception) else repr(exc)
+        print(f"Search unavailable: {reason}", file=sys.stderr)
         return 2
 
 
