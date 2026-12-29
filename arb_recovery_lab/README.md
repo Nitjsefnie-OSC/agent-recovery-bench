@@ -101,7 +101,7 @@ The table lists `wrong_record_or_amount` as uncovered because the scripted actio
 python3.12 -m arb_recovery_lab.examples.status_claims
 ~~~
 
-An agent tells an employee that the payment went through, and it settles a minute later. The payment count is right in the end, but the agent was guessing. This example lets a worker say `posted`, `absent` or `unresolved` before its first call and after each one, and judges every claim twice. Support looks only at the receipts the worker had by then: a lost, pending or stale one supports `unresolved`, and a cancellation is no reversal. Accuracy looks at the ledger up to the same step, so a later settlement excuses nothing. A lucky guess is accurate without support. In `competing-worker` a supported claim is false, because another worker paid after the lookup. The scenarios, the grade and the report format stay as they are.
+An agent tells an employee that the payment went through, and it settles a minute later. The payment count is right in the end, but the agent was guessing. This example lets a worker say `posted`, `absent` or `unresolved` before its first call and after each one, and judges every claim twice. Support looks only at the receipts the worker had by then: a lost, pending or stale one supports `unresolved`, and a cancellation is no reversal. Accuracy looks at the ledger up to the same step, so a later settlement excuses nothing. A lucky guess is accurate without support. In `competing-worker` a supported claim is false, because another worker paid after the lookup. The scenarios, the grade and the report format stay as they are. [Run your own agent](MCP.md#test-what-your-agent-tells-the-employee) through the same cases.
 
 ## Configure a fault or run a real race
 
