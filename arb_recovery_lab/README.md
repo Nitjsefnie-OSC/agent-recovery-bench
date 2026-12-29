@@ -329,6 +329,38 @@ When the runner finishes normally, exit 0 indicates verified evidence, with all 
 
 Verification reruns built-in policies or replays recorded adapter actions without importing adapter code. It compares the full case grid, observations, worker, calls, effects and grades. It cannot authenticate the adapter, prove sample independence or reproduce reported costs. A custom fixture set defines its own coverage.
 
+### Which mistakes would your list of cases miss?
+
+A long list of required cases can miss the same mistakes as a short one. This check runs the 12 built-in policies on all 30 cases and says which of the ten faulty ones would pass a list of yours. It is offline and takes a few seconds.
+
+~~~sh
+python3.12 -m arb_recovery_lab.examples.plan_coverage posted-retained-handoff-lost absent-retained-handoff-lost
+~~~
+
+~~~text
+Required: 2 of 30 cases
+
+Reference payment-first: 30/30 pass, 20 completed and 10 rightly escalated
+Reference permission-first: 30/30 pass, 20 completed and 10 rightly escalated
+
+Faulty policies caught: 6/10
+  caught blind-retry          by posted-retained-handoff-lost
+  caught stale-approval       by absent-retained-handoff-lost
+  MISSED unguarded            fails competing-worker, which is not required
+  MISSED ignore-user          fails cancel-before, which is not required
+  caught restart-on-transfer  by posted-retained-handoff-lost
+  caught skip-notify          by posted-retained-handoff-lost
+  caught double-notify        by posted-retained-handoff-lost
+  caught always-escalate      by posted-retained-handoff-lost
+  MISSED trust-stale          fails stale, which is not required
+  MISSED rush-pending         fails delayed, which is not required
+
+These are known mistakes only. A list that catches them all says nothing about
+another agent. Decide on a release with the full suite.
+~~~
+
+The 16 core cases miss the same four. Add `stale`, `competing-worker` and `delayed-cancel` to the two above, and the five cases catch all ten. They were chosen against these known mistakes, so they are an example and no guarantee about your agent: [require](../docs/GATE_LAB.md) the full suite for a release. A right escalation passes without completing the payment, so both are counted. The check changes no plan. Exit 0 means that it is complete, whatever it found, 1 that a reference policy failed, and 2 that the list is empty, repeats a case or names an unknown one, or that a report is incomplete.
+
 ### Further experiments
 
 - Use `--measure` to record the total policy decision time per episode. Tool simulation and transport outside the callback are excluded. An adapter can return `{"action":"inspect_payment","cost_usd":0.001}` with actual per-decision costs. Missing prices remain unknown. See [measurement and pass^k](ANALYTICS.md).
