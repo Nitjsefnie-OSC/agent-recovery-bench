@@ -1,9 +1,9 @@
-"""Read two independent evidence formats. Never import a submitted agent."""
+"""Read three independent evidence formats. Never import a submitted agent."""
 
 from contextlib import closing
 import sqlite3
 
-from arb_recovery_lab import __version__, report as lab
+from arb_recovery_lab import __version__, report as lab, workflows
 from arb_recovery_lab.domain import Domain
 from arb_recovery_lab.engine import ACTIONS, BUDGET, Session
 from arb_recovery_lab.examples import agent_pair
@@ -74,8 +74,19 @@ def lab_failures(plan, report):
     return {row['case'] for row in report['rows'] if not row['grade']['passed']}
 
 
+def workflow_failures(plan, report):
+    """Replay the whole domain, even for a one-case release rule."""
+    require(set(plan) == {'schema', 'domain', 'policy', 'required_cases'}, 'bad workflow plan')
+    # verify() reads "all" as every built-in policy and None as any of them.
+    require(isinstance(plan['policy'], str) and plan['policy'] != 'all', 'expected one policy')
+    require(set(plan['required_cases']) <= set(workflows.DOMAINS[plan['domain']].CASES), 'unknown required case')
+    workflows.verify(report, expect_domain=plan['domain'], expect_policy=plan['policy'])
+    return {row['case'] for row in report['rows'] if not row['grade']['passed']}
+
+
 def check_recovery(plan, report):
-    readers = {agent_pair.SCHEMA: agent_failures, lab.SCHEMA: lab_failures}
+    readers = {agent_pair.SCHEMA: agent_failures, lab.SCHEMA: lab_failures,
+               workflows.SCHEMA: workflow_failures}
     try:
         required = plan['required_cases']
         require(isinstance(required, list) and required and all(isinstance(c, str) for c in required)

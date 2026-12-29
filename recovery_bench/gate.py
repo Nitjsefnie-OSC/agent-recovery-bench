@@ -1,4 +1,4 @@
-"""Check a saved rc3, AGENT or Recovery Lab report against a separate release plan."""
+"""Check a saved rc3, AGENT, Recovery Lab or workflow report against a separate release plan."""
 import argparse
 import json
 
@@ -67,7 +67,7 @@ def check_plan(plan, report, rows):
 
 def configure(parser):
     parser.add_argument('--plan', required=True, help='team-owned JSON release plan')
-    parser.add_argument('report', help='one saved simulator report, AGENT pair or Lab report')
+    parser.add_argument('report', help='one saved simulator report, AGENT pair, Lab or workflow report')
 
 
 def main():

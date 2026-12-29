@@ -1,8 +1,8 @@
-# Check saved AGENT and Recovery Lab results
+# Check saved AGENT, Recovery Lab and workflow results
 
 Choose a plan **before** running the build. The gate replays the evidence offline. Exit **0** means every required case passed, **1** means a verified required failure and **2** means the run is invalid or incomplete. Only 0 should allow release.
 
-Run both examples in the same POSIX shell from the root of the current source checkout with Python 3.12+ and SQLite. The commands use the checkout directly. No model, API key or installation is needed. The [published rc4 gate](GUIDE.md#require-specific-cases-before-release) accepts only rc3 simulator reports.
+Run the examples in the same POSIX shell from the root of the current source checkout with Python 3.12+ and SQLite. The commands use the checkout directly. No model, API key or installation is needed. The [published rc4 gate](GUIDE.md#require-specific-cases-before-release) accepts only rc3 simulator reports.
 
 ## Check a scripted agent
 
@@ -52,4 +52,47 @@ echo "Gate exit $status"
 
 Expect **fail (1)** with `absent-retained-handoff-lost` in `failed`. The final two lines display an intentional failure for this demo. In CI, run the gate directly so its exit code blocks release.
 
-Lab supports one policy or `adapter/<label>`, the default expense domain and a complete frozen `core`, `stress` or `all` suite. Every declared trial must replay. A required case fails if any trial fails it. The Lab report records its schema and policy label but has no build ID. The [GitHub Action](ACTION.md#check-a-saved-agent-pair) checks both formats with the same plans.
+Lab supports one policy or `adapter/<label>`, the default expense domain and a complete frozen `core`, `stress` or `all` suite. Every declared trial must replay. A required case fails if any trial fails it. The Lab report records its schema and policy label but has no build ID. The [GitHub Action](ACTION.md#check-a-saved-agent-pair) checks AGENT pairs and Lab reports with the same plans.
+
+## Check a rollback or a checkout
+
+The customer cancels, and the refund is done. Is the stock free again? The [payment-only policy](../arb_recovery_lab/README.md#rollback-and-checkout) forgets it in four of 15 checkout cases. This plan requires two of the 15.
+
+~~~sh
+cat > "$work/checkout-plan.json" <<'JSON'
+{
+  "schema": "arb-workflows/1",
+  "domain": "checkout",
+  "policy": "payment-only",
+  "required_cases": ["ship-applied-continue", "reserve-applied-cancel"]
+}
+JSON
+python -m arb_recovery_lab.workflows run checkout --policy payment-only --out "$work/checkout.json"
+status=0
+python -m recovery_bench gate --plan "$work/checkout-plan.json" "$work/checkout.json" || status=$?
+echo "Gate exit $status"
+~~~
+
+Expect **fail (1)** with `reserve-applied-cancel` in `failed`. The reference releases the stock and gives **pass (0)**:
+
+~~~sh
+sed 's/payment-only/reference/' "$work/checkout-plan.json" > "$work/reference-plan.json"
+python -m arb_recovery_lab.workflows run checkout --policy reference --out "$work/reference.json"
+python -m recovery_bench gate --plan "$work/reference-plan.json" "$work/reference.json"
+~~~
+
+Now take out the last case, which the plan does not require. Expect **invalid (2)**:
+
+~~~sh
+python - "$work/reference.json" "$work/partial.json" <<'PY'
+import json, sys
+report = json.load(open(sys.argv[1]))
+report['rows'].pop()
+json.dump(report, open(sys.argv[2], 'x'))
+PY
+status=0
+python -m recovery_bench gate --plan "$work/reference-plan.json" "$work/partial.json" || status=$?
+echo "Gate exit $status"
+~~~
+
+`domain` is `rollback` or `checkout`, and one plan covers one of them. `policy` is one built-in policy, or `adapter/local` for a report of your own adapter. The label is the same for every adapter and the report has no build ID, so make it in the job that built the adapter. The report has to hold that policy alone, with every case of the domain in its order, and every case must replay. The default comparison of three policies is therefore invalid here. The gate never loads an adapter. The GitHub Action does not read this format.

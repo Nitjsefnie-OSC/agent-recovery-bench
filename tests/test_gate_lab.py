@@ -1,4 +1,4 @@
-"""Offline gate checks for the saved AGENT pair and the full reimbursement grid."""
+"""Offline gate checks for the saved AGENT pair, the full reimbursement grid and both workflows."""
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -7,7 +7,7 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from arb_recovery_lab import report as lab
+from arb_recovery_lab import report as lab, workflows
 from arb_recovery_lab.examples import agent_pair
 from arb_recovery_lab.examples.my_agent import decide
 from arb_recovery_lab.scenarios import SUITES
@@ -20,6 +20,10 @@ AGENT = dict(schema='arb-agent/0.1', suite='retained', agent='safe', model='scri
              required_cases=[POSTED, ABSENT])
 LAB = dict(schema='arb-lab/0.1', suite='core', policy='payment-first', trials=1,
            trial_kind='scripted', required_cases=[ABSENT])
+CHECKOUT = dict(schema='arb-workflows/1', domain='checkout', policy='payment-only',
+                required_cases=['reserve-applied-cancel'])
+ROLLBACK = dict(schema='arb-workflows/1', domain='rollback', policy='read-then-write',
+                required_cases=['dropped-between'])
 CLI = [sys.executable, '-B', '-m', 'recovery_bench']
 
 
@@ -175,3 +179,64 @@ class RecoveryGate(unittest.TestCase):
             self.assertEqual(check(dict(plan, schema='unknown'), dict(report, schema='unknown'))[0], 2)
         self.gate(AGENT, self.core, 2)
         self.gate(LAB, self.safe, 2)
+
+    def test_workflow_reference_passes_every_case_of_its_domain(self):
+        for plan, count in ((ROLLBACK, 6), (CHECKOUT, 15)):
+            cases = list(workflows.DOMAINS[plan['domain']].CASES)
+            report = workflows.run(plan['domain'], 'reference')
+            result = self.gate(dict(plan, policy='reference', required_cases=cases), report, 0)
+            self.assertEqual(result, dict(verdict='pass', required=count, missing=[], failed=[]))
+
+    def test_workflow_failures_are_those_of_the_plan(self):
+        for plan, count in ((ROLLBACK, 1), (CHECKOUT, 4)):
+            cases = list(workflows.DOMAINS[plan['domain']].CASES)
+            report = workflows.run(plan['domain'], plan['policy'])
+            result = self.gate(plan, report, 1)
+            self.assertEqual(result, dict(verdict='fail', required=1, missing=[], failed=plan['required_cases']))
+            failed = check(dict(plan, required_cases=cases), report)[1]['failed']
+            self.assertEqual(len(failed), count)
+            # A failure outside the release rule does not block.
+            self.gate(dict(plan, required_cases=[c for c in cases if c not in failed]), report, 0)
+
+    def test_workflow_report_must_hold_the_whole_domain(self):
+        for plan in (ROLLBACK, CHECKOUT):
+            report = workflows.run(plan['domain'], 'reference')
+            plan, rows = dict(plan, policy='reference'), report['rows']
+            for i, row in enumerate(rows):
+                pruned = rows[:i] + rows[i + 1:]
+                for changed in (pruned, [*pruned, pruned[0]], [*pruned, dict(row, case='PRIVATE_MARKER')]):
+                    self.assertEqual(check(plan, dict(report, rows=changed))[0], 2)
+            optional = [row for row in rows if row['case'] not in plan['required_cases']]
+            self.gate(plan, dict(report, rows=optional[1:] + [r for r in rows if r not in optional]), 2)
+            self.gate(plan, dict(report, rows=[]), 2)
+
+    def test_workflow_plan_selects_one_domain_and_policy(self):
+        report = workflows.run('checkout', 'payment-only')
+        for update in (dict(domain='rollback'), dict(domain='PRIVATE_MARKER'), dict(domain=None), dict(domain=[]),
+                       dict(policy='reference'), dict(policy='adapter/local'), dict(policy=None), dict(policy='all'),
+                       dict(policy=['payment-only']), dict(required_cases=[]), dict(required_cases=None),
+                       dict(required_cases=['reserve-applied-cancel'] * 2),
+                       dict(required_cases=['reserve-applied-cancel', 'dropped-between']), dict(build_id='demo-1')):
+            with self.subTest(update=update):
+                self.gate(dict(CHECKOUT, **update), report, 2)
+        for key in ('domain', 'policy', 'required_cases'):
+            self.gate({k: v for k, v in CHECKOUT.items() if k != key}, report, 2)
+        # The default comparison is a valid report of three policies, which no plan can accept.
+        for policy in ('all', 'payment-only', 'reference'):
+            self.gate(dict(CHECKOUT, policy=policy), workflows.run('checkout'), 2)
+        self.gate(CHECKOUT, self.core, 2)
+        self.gate(LAB, report, 2)
+
+    def test_workflow_replay_rejects_edited_evidence_in_any_row(self):
+        reports = [(ROLLBACK, workflows.run('rollback', 'read-then-write')),
+                   (CHECKOUT, workflows.run('checkout', 'payment-only')),
+                   (dict(CHECKOUT, policy='adapter/local'), workflows.run('checkout', agent=lambda view: 'finish'))]
+        for plan, report in reports:
+            self.gate(plan, report, 1)
+            for i, row in enumerate(report['rows']):
+                for change in (dict(grade=dict(row['grade'], passed=not row['grade']['passed'])),
+                               dict(effects=[*row['effects'], {}]), dict(history=row['history'][:-1]),
+                               dict(history=[{}]), dict(final={}), dict(policy='PRIVATE_MARKER'), dict(note=1)):
+                    rows = [*report['rows'][:i], dict(row, **change), *report['rows'][i + 1:]]
+                    self.assertEqual(check(plan, dict(report, rows=rows))[0], 2, (i, change))
+            self.gate(plan, dict(report, PRIVATE_MARKER=1), 2)

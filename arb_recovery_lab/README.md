@@ -232,7 +232,7 @@ python3.12 -m arb_recovery_lab.workflows verify mine.json --expect-domain rollba
 python3.12 -m arb_recovery_lab.workflows run checkout --policy reference --strict
 ~~~
 
-[Workflow reports](workflows.py) use a separate `arb-workflows/1` format. The verifier reconstructs every built-in decision or replays the recorded adapter actions without importing the adapter. It checks case coverage, responses, effects, final state and grade. Pin the expected domain and policy selection in CI. Replay alone cannot prove the adapter identity or which policies the operator intended to include. Use `--failures` to show case IDs and violations. Exit 1 means a verified strict failure with `--strict`. Exit 2 means unusable evidence or invalid inputs. The default comparison intentionally includes negative controls.
+[Workflow reports](workflows.py) use a separate `arb-workflows/1` format. The verifier reconstructs every built-in decision or replays the recorded adapter actions without importing the adapter. It checks case coverage, responses, effects, final state and grade. Pin the expected domain and policy selection in CI, or [require a list of cases with `arb gate`](../docs/GATE_LAB.md#check-a-rollback-or-a-checkout) from source. Replay alone cannot prove the adapter identity or which policies the operator intended to include. Use `--failures` to show case IDs and violations. Exit 1 means a verified strict failure with `--strict`. Exit 2 means unusable evidence or invalid inputs. The default comparison intentionally includes negative controls.
 
 ## Find a minimal failure
 
