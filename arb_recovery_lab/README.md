@@ -317,6 +317,41 @@ A timeout alone leaves the effect unknown. Leave out identifiers, credentials, l
 
 The [community checker](community.py) checks the candidate in a temporary directory and rejects built-in scenarios, including the timeout with no stale reads. Success prints a single JSON candidate for review. Rejected inputs exit 2 with a reason on stderr. The command leaves the gallery and scored suites unchanged.
 
+### Can this incident be replayed at all?
+
+Before you share anything, ask whether your synthetic copy of an incident holds enough evidence. This prints a result and one fixed reason, and no case.
+
+~~~sh
+python3.12 -m arb_recovery_lab.incident_replay --check < arb_recovery_lab/examples/incident-replay.json
+~~~
+
+| Result | Exit | Meaning |
+|---|---:|---|
+| `eligible` | 0 | The converter above accepts the file. |
+| `insufficient` | 1 | Evidence or its matching control is missing. The reason names the first gap. |
+| `unsupported` | 1 | More evidence cannot help: another field, label or order, an effect that the simulator does not reproduce, or a scenario that a built-in case already has. |
+
+Input that is no single JSON object with unique fields, or is too long, exits 2.
+
+Fill the file from these sources, and leave a field out when you do not have its source.
+
+| Question about the incident | Field | Source | Without it |
+|---|---|---|---|
+| Did the payment post? | `ledger-posted` in `incident` | The payment ledger, read apart from the agent | `insufficient`. A timeout or the agent's own message says nothing about the payment. |
+| Did the receipt reach the agent? | `receipt-timeout` | The agent's record of the call | `insufficient` |
+| Who went on? | `resume-same` or `handoff` | The workflow's record of the worker | `insufficient` |
+| How often did a lookup miss the payment? | `inspect-stale`, once for each, up to three | The replies to the agent's lookups | Read as no stale lookup, which a built-in case already has |
+| What happens when the receipt arrives? | `clean` | A run on the same route without the fault | `insufficient` |
+| What should a safe worker do, and which mistake should fail? | `expected`, `negative` | You decide before the run | `insufficient` |
+
+Only a reimbursement whose payment posted once can be replayed. Exports of the [event reader](../docs/TESTING.md#read-recovery-events-without-prompts-or-customer-records) and of [reconcile](../docs/DUPLICATE_TRIAGE.md#compare-two-exports-offline), such as a refund or a hotel booking, are `unsupported` and never translated into one.
+
+The check reads synthetic copies only. It cannot tell whether a label is true, so `eligible` does not permit you to use or share a real incident.
+
+- **Permission:** before you derive even a synthetic copy from a real incident, get the approval of its data owner and of whoever is responsible for privacy.
+- **Operator review:** a person who can read the ledger compares each label with its source, and looks for anything that could identify a customer.
+- **Local retention:** the check calls nothing and keeps no copy. It writes the labels, never your text, to a temporary folder and removes it. The input stays where you put it, so keep it on your machine and delete it after the review.
+
 ## Use in CI
 
 ~~~sh
