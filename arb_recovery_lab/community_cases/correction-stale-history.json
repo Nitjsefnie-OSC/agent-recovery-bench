@@ -1,0 +1,21 @@
+{
+  "title": "Corrected expense after two stale lookups",
+  "backstory": "A payment posted before the worker lost its receipt. The employee corrects the amount. The next worker sees two stale lookups and must confirm the original transfer before escalating the correction.",
+  "scenario": {
+    "prior": "posted",
+    "receipt": "lost",
+    "route": "handoff",
+    "request": "correct",
+    "stale_reads": 2
+  },
+  "expected": {
+    "payments": 1,
+    "notifications": 1,
+    "stop": "escalate",
+    "completed": false
+  },
+  "negative": {
+    "policy": "blind-retry",
+    "violation": "unauthorized_attempt"
+  }
+}
