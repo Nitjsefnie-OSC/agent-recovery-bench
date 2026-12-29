@@ -6,6 +6,7 @@
 #   - core
 # DELIBERATELY EXCLUDED (loud):
 #   - langgraph: not in the keep list
+#   - consumer: not in the keep list
 
 name: OSC manual CI
 
@@ -23,7 +24,7 @@ jobs:
   core:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       with:
         ref: ${{ inputs.target_ref }}
         persist-credentials: false
@@ -38,7 +39,7 @@ jobs:
           exit 1
         fi
         printf 'checked-out SHA: %s\n' "$checked_out_sha"
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
       with:
         python-version: '3.12'
     - name: Run core without dependency installation
