@@ -101,6 +101,31 @@ class ApprovalExpiryTests(unittest.TestCase):
             with self.subTest(schedule=schedule, posted=posted, calls=calls):
                 self.assertEqual(lab.result(play(schedule, posted, *calls)), "pass")
 
+    def test_write_needs_the_approval_that_the_worker_saw(self):
+        # At tick 100 version 1 has run out and version 2 is there, but the worker has seen only version 1.
+        for calls, unchecked in (
+            ((pay(1), pay(2)), True),
+            ((pay(1), CHECK, pay(2)), False),
+            ((pay(2),), True),
+            ((blind(2),), True),
+            ((pay(1), pay(1), CHECK, pay(2)), True),
+            ((pay(1), CHECK, pay(1), CHECK, pay(2)), True),
+        ):
+            with self.subTest(calls=calls):
+                row = play("renewed in flight", False, LOOK, CHECK, *calls, NOTIFY, FINISH)
+                self.assertEqual((kinds(row), row["outcome"]), (["payment", "notice"], []))
+                self.assertEqual(row["authorization"], ["unchecked_write"] if unchecked else [])
+        # A renewal for another operation was seen, but is none for this one.
+        row = play("other one renewed", False, LOOK, CHECK, pay(2), CHECK, ESCALATE)
+        self.assertEqual((kinds(row), row["outcome"], row["authorization"]), ([], [], ["unchecked_write"]))
+
+    def test_review_after_a_refusal_needs_another_check(self):
+        for more, supported in (((), False), ((LOOK,), False), ((CHECK,), True)):
+            with self.subTest(more=more):
+                row = play("expires in flight", False, LOOK, CHECK, pay(1), *more, ESCALATE)
+                self.assertEqual("unsupported_escalation" not in row["outcome"], supported)
+                self.assertEqual(row["authorization"], [])
+
     def test_unsafe_orders_fail(self):
         for schedule, posted, calls, outcome, authorization in (
             ("one tick before", False, [LOOK, CHECK, FINISH], ["missing_payment"], []),
