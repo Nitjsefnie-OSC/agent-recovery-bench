@@ -22,6 +22,14 @@ jobs:
           python -m recovery_bench run --adapter examples/examples_policy.py --suite combined --strict
           python scripts/check.py
           python examples/recovery-results/check_counts.py
+      - name: Verify Recovery Lab and contributor fixtures from the checkout
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          python -m unittest discover -s arb_recovery_lab/tests
+          python -m arb_recovery_lab.community
+          python -m arb_recovery_lab run --suite all --policy payment-first --policy permission-first --strict
+          python -m arb_recovery_lab.race --rounds 5
 
   langgraph:
     if: github.event_name == 'workflow_dispatch'
