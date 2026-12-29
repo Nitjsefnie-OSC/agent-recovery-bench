@@ -19,7 +19,6 @@ WORDS = {
     'arb.agent.reply': {'missing', 'absent', 'credited'},
     'arb.evaluator.backend': {'suppress', 'append'},
     'arb.evaluator.result': {'created', 'cached', 'observed', 'absent'},
-    'arb.evaluator.recovery': {'pass', 'fail', 'unknown'},
 }
 
 
@@ -29,38 +28,55 @@ def word(name, value):
     return value
 
 
+def ordered(rows, *steps):
+    # By type too: `True` equals 1, and a text would reach the exporter as it is.
+    found = [row.get('step', 0) for row in rows]
+    require([(type(s), s) for s in found] == [(int, s) for s in steps], 'unexpected demo layout')
+    return rows
+
+
 def episode(row):
     """The attributes of one parent span and of its service calls, in order."""
+    try:
+        return layout(row)
+    except (AttributeError, KeyError, TypeError):
+        # Their messages can quote the row.
+        raise ValueError('malformed demo row') from None
+
+
+def layout(row):
     require(not row['verification_errors'], 'unverified evidence')
     events, service = row['evidence']['events'], row['evidence']['service']
     decisions = [word('arb.agent.action', e['decision']['action'])
-                 for e in events if e['kind'] == 'proposal']
+                 for e in ordered([e for e in events if e['kind'] == 'proposal'], 1, 2)]
     # The initial request is step 0. Its reply is the first delivery.
-    replies = {e.get('step', 0): e['status'] or 'missing'
-               for e in events if e['kind'] in ('delivery', 'reply')}
+    replies = ordered([e for e in events if e['kind'] in ('delivery', 'reply')], 0, 1)
     effects = len(service['effects'])
     calls = [{
         'arb.agent.step': call['step'],
         'arb.agent.action': word('arb.agent.action', call['request']['action']),
-        'arb.agent.reply': word('arb.agent.reply', replies.get(call['step'], 'missing')),
+        'arb.agent.reply': word('arb.agent.reply',
+                                'missing' if reply['status'] is None else reply['status']),
         'arb.evaluator.result': word('arb.evaluator.result', call['result']),
         'arb.evaluator.effects_added': int(call['result'] == 'created'),
-    } for call in service['calls']]
+    } for call, reply in zip(ordered(service['calls'], 0, 1), replies)]
     require(sum(c['arb.evaluator.effects_added'] for c in calls) == effects,
             'calls and effects do not match')
-    grade = {True: 'pass', False: 'fail', None: 'unknown'}[row['scores']['recovery_success']]
+    grade = row['scores']['recovery_success']
+    require(grade is None or type(grade) is bool, 'unexpected grade type')
     parent = {
         'arb.policy': word('arb.policy', row['policy']),
         'arb.agent.decisions': decisions,  # with `finish`, which is no service call
         'arb.evaluator.backend': word('arb.evaluator.backend', row['backend']),
         'arb.evaluator.effects': effects,
-        'arb.evaluator.recovery': word('arb.evaluator.recovery', grade),
+        'arb.evaluator.recovery': {True: 'pass', False: 'fail', None: 'unknown'}[grade],
     }
     return parent, calls
 
 
 def export(rows, *exporters):
     """Send one span for each episode, and one below it for each service call."""
+    from opentelemetry.context import Context
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import TracerProvider
     from opentelemetry.sdk.trace.export import SimpleSpanProcessor
@@ -76,9 +92,10 @@ def export(rows, *exporters):
         provider.add_span_processor(SimpleSpanProcessor(exporter))
     tracer = provider.get_tracer('arb.example')
     for attributes, calls in episodes:
-        parent = tracer.start_span(EPISODE, attributes=attributes)
+        # An empty context: a span of the caller must not become the parent or add its trace state.
+        parent = tracer.start_span(EPISODE, context=Context(), attributes=attributes)
         for call in calls:
-            tracer.start_span(call['arb.agent.action'], set_span_in_context(parent),
+            tracer.start_span(call['arb.agent.action'], set_span_in_context(parent, Context()),
                               attributes=call).end()
         parent.end()
     return len(episodes) + sum(len(calls) for _, calls in episodes)

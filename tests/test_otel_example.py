@@ -48,7 +48,43 @@ def mark(value, used=False):
     return value if used else MARKER
 
 
+def malformed():
+    """Copies of the cached refund, each with one fault in its layout."""
+    def fault(change):
+        row = copy.deepcopy(examples()[0])
+        change(row, row['evidence']['events'], row['evidence']['service'])
+        return row
+
+    return {name: fault(change) for name, change in {
+        'text as a call step': lambda row, events, service: service['calls'][1].update(step=MARKER),
+        'flag as a call step': lambda row, events, service: service['calls'][1].update(step=True),
+        'text as a reply step': lambda row, events, service: events[2].update(step=MARKER),
+        'text as a proposal step': lambda row, events, service: events[1].update(step=MARKER),
+        'cached call removed': lambda row, events, service: service['calls'].pop(),
+        'third call': lambda row, events, service: service['calls'].append(service['calls'][1]),
+        'calls swapped': lambda row, events, service: service['calls'].reverse(),
+        'reply removed': lambda row, events, service: events.pop(2),
+        'text as a grade': lambda row, events, service: row['scores'].update(recovery_success=MARKER),
+        'number as a grade': lambda row, events, service: row['scores'].update(recovery_success=1),
+        'list as a grade': lambda row, events, service: row['scores'].update(recovery_success=[MARKER]),
+        'no grade': lambda row, events, service: row['scores'].clear(),
+        'list as a status': lambda row, events, service: events[2].update(status=[MARKER]),
+        'text as a call': lambda row, events, service: service.update(calls=[MARKER, MARKER]),
+        'no evidence': lambda row, events, service: row.pop('evidence'),
+    }.items()}
+
+
 class Layout(unittest.TestCase):
+    def test_malformed_row_gets_a_fixed_diagnostic(self):
+        for name, row in malformed().items():
+            with self.subTest(name):
+                try:
+                    caught = episode(row)
+                except Exception as exc:
+                    caught = exc
+                self.assertIsInstance(caught, ValueError)
+                self.assertNotIn(MARKER, ''.join(traceback.format_exception(caught)))
+
     def test_episodes_show_credits_and_grades_apart_from_the_reply(self):
         self.assertEqual(dict(logical(*episode(row)) for row in examples()), EXPECTED)
 
@@ -80,11 +116,10 @@ class Layout(unittest.TestCase):
             self.assertNotIn(MARKER, ''.join(traceback.format_exception(caught.exception)))
 
     def test_incomplete_evidence_gives_no_count(self):
-        for part in ('calls', 'effects'):
-            row = copy.deepcopy(examples()[1])
-            del row['evidence']['service'][part][1]
-            with self.subTest(part), self.assertRaisesRegex(ValueError, 'do not match'):
-                episode(row)
+        row = copy.deepcopy(examples()[1])
+        del row['evidence']['service']['effects'][1]
+        with self.assertRaisesRegex(ValueError, 'do not match'):
+            episode(row)
         row = dict(examples()[1], verification_errors=['x'])
         with self.assertRaisesRegex(ValueError, 'unverified'):
             episode(row)
@@ -105,6 +140,20 @@ class Export(unittest.TestCase):
         memory = InMemorySpanExporter()
         self.assertEqual(export(rows, *others, memory), 12)
         return memory.get_finished_spans()
+
+    def spans_with_a_failing_exporter(self, rows):
+        from opentelemetry.sdk.trace.export import SpanExporter
+
+        class Broken(SpanExporter):
+            def export(self, spans):
+                # Like an exporter that quotes the request it could not send.
+                raise ConnectionError('cannot send ' + spans[0].to_json())
+
+        with self.assertLogs('opentelemetry', logging.ERROR) as logs:
+            spans = self.spans(rows, Broken())
+        errors = '\n'.join(logging.Formatter().format(r) for r in logs.records)
+        self.assertEqual(errors.count('ConnectionError: cannot send'), 12)
+        return spans, errors
 
     def logical_spans(self, spans):
         parents = [s for s in spans if s.parent is None]
@@ -130,24 +179,45 @@ class Export(unittest.TestCase):
         self.assertEqual(text.count('ledger effects 2'), 1)
 
     def test_marker_stays_out_of_spans_and_of_a_failed_export(self):
-        from opentelemetry.sdk.trace.export import SpanExporter
-
-        class Broken(SpanExporter):
-            def export(self, spans):
-                # Like an exporter that quotes the request it could not send.
-                raise ConnectionError('cannot send ' + spans[0].to_json())
-
         rows = mark(examples(), used=True)
         self.assertIn(MARKER, rows[0]['evidence']['service']['calls'][0]['request']['target'])
-        with self.assertLogs('opentelemetry', logging.ERROR) as logs:
-            spans = self.spans(rows, Broken())
-        errors = '\n'.join(logging.Formatter().format(r) for r in logs.records)
-        self.assertEqual(errors.count('ConnectionError: cannot send'), 12)
+        spans, errors = self.spans_with_a_failing_exporter(rows)
         self.assertNotIn(MARKER, errors)
         for span in spans:
             self.assertNotIn(MARKER, span.to_json())
             self.assertEqual((span.events, span.links, span.status.description), ((), (), None))
         self.assertEqual(self.logical_spans(spans), EXPECTED)
+
+    def test_active_caller_span_stays_out(self):
+        from opentelemetry.trace import (NonRecordingSpan, SpanContext, TraceFlags, TraceState,
+                                         use_span)
+        caller = SpanContext(0xa1, 0xb2, is_remote=True, trace_flags=TraceFlags(TraceFlags.SAMPLED),
+                             trace_state=TraceState([('tenant', MARKER)]))
+        with use_span(NonRecordingSpan(caller)):
+            spans, errors = self.spans_with_a_failing_exporter(examples())
+        roots = {s.context.span_id: s.context.trace_id for s in spans if s.parent is None}
+        self.assertEqual(len(roots), 4)
+        self.assertEqual(len(set(roots.values())), 4)
+        below = [s for s in spans if s.parent]
+        self.assertEqual(len(below), 8)
+        for span in below:
+            self.assertEqual(roots[span.parent.span_id], span.context.trace_id)
+        self.assertEqual(self.logical_spans(spans), EXPECTED)
+        self.assertEqual(render(spans).count('strict recovery'), 4)
+        for span in spans:
+            self.assertNotIn(MARKER, span.to_json())
+        self.assertNotIn(MARKER, errors)
+
+    def test_malformed_row_sends_nothing(self):
+        from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+        for name, row in malformed().items():
+            memory = InMemorySpanExporter()
+            with self.subTest(name):
+                try:
+                    export([*examples(), row], memory)
+                except Exception as exc:
+                    self.assertIsInstance(exc, ValueError)
+                self.assertEqual(memory.get_finished_spans(), ())
 
     def test_environment_adds_nothing_and_drops_nothing(self):
         settings = {'OTEL_RESOURCE_ATTRIBUTES': 'user=' + MARKER, 'OTEL_SERVICE_NAME': MARKER,
