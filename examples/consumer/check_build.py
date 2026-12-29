@@ -35,6 +35,21 @@ def expected_build():
     return '-'.join(values)
 
 
+def unique(pairs):
+    """A key that occurs twice would lose its first value when the plan is written again."""
+    found = dict(pairs)
+    if len(found) != len(pairs):
+        raise Invalid('release_plan.json has a duplicate key')
+    return found
+
+
+def release_plan(build):
+    plan = json.loads(PLAN.read_text(encoding='utf8'), object_pairs_hook=unique)
+    if not isinstance(plan, dict):
+        raise Invalid('release_plan.json is not a JSON object')
+    return dict(plan, build_id=build)
+
+
 def source(checkout):
     """The folder of the ARB checkout. Without its packages, Python would run another copy."""
     checkout = checkout.resolve()
@@ -66,7 +81,7 @@ def verify(checkout, plan, report):
 
 def check(checkout):
     # The expectation is fixed before the agent runs. The plan is written after it.
-    plan = dict(json.loads(PLAN.read_text(encoding='utf8')), build_id=expected_build())
+    plan = release_plan(expected_build())
     with TemporaryDirectory() as directory:
         expected, report = Path(directory) / 'plan.json', Path(directory) / 'report.json'
         code = generate(checkout, plan['build_id'], report)
@@ -88,7 +103,7 @@ def main():
     checkout = parser.parse_args().arb
     try:
         return check(source(checkout))
-    except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
+    except (Invalid, OSError, ValueError, TypeError, KeyError, RecursionError) as exc:
         reason = exc if isinstance(exc, Invalid) else type(exc).__name__
         print(f'Invalid run: {reason}', file=sys.stderr)
         return 2

@@ -31,6 +31,7 @@ Expect exit 0 and one payment in each case. In `$work/app/refunds.py`, change `r
 | The report comes from attempt 1, and this is attempt 2 | 2 | invalid |
 | The agent exits, or the runner leaves no report or half of one, also with exit 0 | 2 | invalid |
 | A job variable is missing | 2 | invalid |
+| `release_plan.json` has a key twice, at any level, or is no JSON object | 2 | invalid |
 | `--arb` names a folder without ARB, with or without another copy on `PYTHONPATH` | 2 | invalid |
 
 Only exit 0 allows a release.

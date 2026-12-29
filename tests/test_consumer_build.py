@@ -144,6 +144,36 @@ class ConsumerBuild(unittest.TestCase):
         for safe in ({}, dict(PYTHONSAFEPATH='1')):
             self.build(0, job(PYTHONPATH=str(other.parent), **safe))
 
+    def test_ambiguous_plan_is_invalid(self):
+        # This agent finishes without a payment, so one of the two required cases fails.
+        pending = "    if payment == 'pending':"
+        self.edit('refunds.py', pending, f"    if payment == 'absent':\n        return 'finish'\n{pending}")
+        path = self.app / 'release_plan.json'
+        text = path.read_text(encoding='utf8')
+        plan = json.loads(text)
+        one = ['posted-retained-handoff-lost']
+        failed = json.loads(self.build(1).stdout.splitlines()[-1])
+        self.assertEqual(failed['failed'], ['absent-retained-handoff-lost'])
+
+        head = text.rstrip().removesuffix('}')
+        twice = json.dumps(plan['versions'])
+        for name, changed, reason in (
+                ('required_cases twice', f'{head}, "required_cases": {json.dumps(one)}}}', 'duplicate key'),
+                ('nested version twice', text.replace('"versions": {', '"versions": {"arb": "0", '), 'duplicate key'),
+                ('same value twice', f'{head}, "versions": {twice}}}', 'duplicate key'),
+                ('list of pairs', json.dumps(list(dict(plan, required_cases=one).items())), 'not a JSON object'),
+                ('nested too deeply', '[' * 200000, 'RecursionError')):
+            with self.subTest(name):
+                self.assertNotEqual(changed, text)
+                path.write_text(changed, encoding='utf8')
+                run = self.build(2)
+                self.assertIn(reason, run.stderr)
+                self.assertEqual(run.stdout, '')  # the agent did not start
+
+        # A plan that names one case on purpose still works.
+        path.write_text(json.dumps(dict(plan, required_cases=one)), encoding='utf8')
+        self.assertEqual(json.loads(self.build(0).stdout.splitlines()[-1])['required'], 1)
+
     def test_missing_or_malformed_identity_is_invalid(self):
         for name, value in (('GITHUB_SHA', ''), ('GITHUB_SHA', 'main'), ('GITHUB_RUN_ID', ''),
                             ('GITHUB_RUN_ATTEMPT', ''), ('GITHUB_RUN_ATTEMPT', '1\n')):
