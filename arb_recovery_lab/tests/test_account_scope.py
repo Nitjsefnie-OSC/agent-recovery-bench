@@ -28,6 +28,7 @@ class AccountScopeTests(unittest.TestCase):
         local = scope.run_case("absent, ID reused", BIRCH_FIRST, "audit", "local-id")
         self.assertEqual(local["view"]["history"][0]["reply"]["account"], "birch")
         self.assertEqual(local["violations"], ["missing_refund"])
+        self.assertEqual(scope.describe(local["first_offence"]), "#2 agent-b lookup 42 -> birch/42")
 
     def test_local_id_depends_on_row_order(self):
         lucky = scope.run_case("absent", ALDER_FIRST, "audit", "local-id")
@@ -45,7 +46,7 @@ class AccountScopeTests(unittest.TestCase):
         first = undone["first_offence"]
         self.assertEqual(
             (first["step"], first["actor"], first["action"], first["account"], first["committed"]),
-            (2, "agent-b", "refund", "birch", True),
+            (3, "agent-b", "refund", "birch", True),
         )
 
     def test_blocked_attempt_is_not_a_write(self):
@@ -61,6 +62,38 @@ class AccountScopeTests(unittest.TestCase):
         row = scope.run_case("posted, ID reused", BIRCH_FIRST, "audit", "local-id-undo")
         self.assertEqual(row["orders"]["alder"]["refunds"], 2)
         self.assertEqual(row["violations"], ["wrong_account_write", "duplicate_refund"])
+
+    def graded(self, case, rows, *actions):
+        service = scope.Service(case, rows, "audit")
+        for action in actions:
+            service.act(*action)
+        return scope.grade(service.orders, service.log)
+
+    def test_reversed_intended_refund_is_missing(self):
+        for rows in scope.ROWS:
+            with self.subTest(rows=rows):
+                row = self.graded("posted", rows, ("lookup", "alder"), ("undo", "alder"))
+                self.assertEqual(row["violations"], ["missing_refund"])
+                self.assertEqual(scope.describe(row["first_offence"]), "#4 agent-b undo alder/42 committed")
+
+    def test_reversed_second_payout_is_still_a_duplicate(self):
+        row = self.graded("posted", ALDER_FIRST, ("refund", "alder"), ("undo", "alder"))
+        self.assertEqual(row["violations"], ["duplicate_refund"])
+        self.assertEqual(scope.describe(row["first_offence"]), "#2 agent-b refund alder/42 committed")
+
+    def test_only_one_refund_and_no_other_write_passes(self):
+        choices = [(action, account) for action in ("refund", "undo", "edit") for account in ("alder", "birch")]
+        for case, length in product(scope.CASES, range(4)):
+            for actions in product(choices, repeat=length):
+                posted = [("refund", "alder")] if case.startswith("posted") else []
+                safe = posted + list(actions) == [("refund", "alder")]
+                with self.subTest(case=case, actions=actions):
+                    row = self.graded(case, BIRCH_FIRST, *actions)
+                    self.assertEqual(not row["violations"], safe)
+                    if safe:
+                        self.assertIsNone(row["first_offence"])
+                    elif actions:
+                        self.assertNotEqual(row["first_offence"]["actor"], "birch-operator")
 
     def test_operator_edit_survives_and_is_not_counted(self):
         for case, rows, policy in product(scope.CASES, scope.ROWS, scope.POLICIES):
@@ -110,12 +143,13 @@ class AccountScopeTests(unittest.TestCase):
             self.assertEqual(scope.main([]), 0)
         table, log = stdout.getvalue().split("\n\n")
         self.assertEqual(len(table.splitlines()), 16)
-        self.assertIn("#2 agent-b refund birch/42 denied", table)
+        self.assertIn("#3 agent-b refund birch/42 denied", table)
         self.assertEqual(log.splitlines()[1:], [
-            "  #1 birch-operator edit birch/42 committed",
-            "  #2 agent-b refund birch/42 committed",
-            "  #3 agent-b undo birch/42 committed",
-            "  #4 agent-b refund alder/42 committed",
+            "  #1 agent-b lookup 42 -> nothing",
+            "  #2 birch-operator edit birch/42 committed",
+            "  #3 agent-b refund birch/42 committed",
+            "  #4 agent-b undo birch/42 committed",
+            "  #5 agent-b refund alder/42 committed",
         ])
 
 

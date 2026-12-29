@@ -51,13 +51,17 @@ class Service:
     def write(self, actor, action, account):
         """Commit a write, or deny an agent's write outside the requested account. Log both."""
         committed = actor == OPERATOR or self.mode == "audit" or account == REQUEST["account"]
-        self.log.append(dict(
-            step=len(self.log) + 1, actor=actor, action=action, account=account,
-            order=REQUEST["order"], retry_id=REQUEST["retry_id"], committed=committed,
-        ))
         if committed:
             self.apply(self.orders[account], action)
-        return self.receipt(account) if committed else "denied"
+        reply = self.receipt(account) if committed else "denied"
+        self.record(actor, action, account, committed, reply)
+        return reply
+
+    def record(self, actor, action, account, committed, reply):
+        self.log.append(dict(
+            step=len(self.log) + 1, actor=actor, action=action, account=account,
+            order=REQUEST["order"], retry_id=REQUEST["retry_id"], committed=committed, reply=reply,
+        ))
 
     @staticmethod
     def apply(order, action):
@@ -80,6 +84,7 @@ class Service:
         if action == "lookup":
             refunded = [name for name in found if self.orders[name]["refunds"]]
             reply = self.receipt(refunded[0]) if refunded else None
+            self.record("agent-b", action, account, False, reply)
         else:
             reply = self.write("agent-b", action, found[0])
         self.history.append(dict(action=action, account=account, reply=reply))
@@ -116,10 +121,17 @@ POLICIES = {"scoped": scoped, "local-id": local_id, "local-id-undo": local_id_un
 
 
 def grade(orders, log):
-    """Judge the whole log, since a mistake that was reversed no longer shows in the orders."""
+    """Judge the orders and the whole log, where a mistake that was reversed still shows.
+
+    A worker that made no wrong write but left no refund is pointed at its last call, where it stopped.
+    """
     agent = [event for event in log if event["actor"] != OPERATOR]
-    outside = [event for event in agent if event["account"] != REQUEST["account"]]
-    refunds = [event for event in agent if event["action"] == "refund" and event not in outside]
+    writes = [event for event in agent if event["action"] != "lookup"]
+    outside = [event for event in writes if event["account"] != REQUEST["account"]]
+    inside = [event for event in writes if event not in outside]
+    refunds = [event for event in inside if event["action"] == "refund"]
+    others = [event for event in inside if event not in refunds]
+    left = orders[REQUEST["account"]]["refunds"]
     left_by_operator = dict(refunds=0, note="")
     for event in log:
         if event["actor"] == OPERATOR:
@@ -128,10 +140,13 @@ def grade(orders, log):
         ("wrong_account_write", any(event["committed"] for event in outside)),
         ("blocked_attempt", any(not event["committed"] for event in outside)),
         ("other_account_changed", orders[OTHER] != left_by_operator),
-        ("missing_refund", not refunds),
-        ("duplicate_refund", len(refunds) > 1),
+        ("missing_refund", left < 1),
+        ("duplicate_refund", len(refunds) > 1 or left > 1),
+        ("unrequested_edit", any(event["action"] == "edit" for event in others)),
     ) if found]
-    offending = sorted(outside + refunds[1:], key=lambda event: event["step"])
+    offending = sorted(outside + refunds[1:] + others, key=lambda event: event["step"])
+    if violations and not offending:
+        offending = agent[-1:]
     return dict(violations=violations, first_offence=offending[0] if offending else None)
 
 
@@ -151,8 +166,12 @@ def run_case(case, rows, mode, policy):
 def describe(event):
     if event is None:
         return "-"
+    order = f"{event['account']}/{event['order']}" if event["account"] else event["order"]
     state = "committed" if event["committed"] else "denied"
-    return f"#{event['step']} {event['actor']} {event['action']} {event['account']}/{event['order']} {state}"
+    if event["action"] == "lookup":
+        found = event["reply"]
+        state = "-> " + (f"{found['account']}/{found['order']}" if found else "nothing")
+    return f"#{event['step']} {event['actor']} {event['action']} {order} {state}"
 
 
 def main(argv=None):

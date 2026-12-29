@@ -108,7 +108,7 @@ Refund a customer whose order number also exists in another account:
 python3.12 -m arb_recovery_lab.examples.account_scope
 ~~~
 
-Alder and Birch each have an order 42 and can use the same retry ID. The reply to Alder's first refund is lost. A worker that names the account in its lookup and its refund pays Alder once, whichever account comes first. One that uses only the local ID takes the first match and can refund Birch, or mistake Birch's receipt for Alder's. If it then reverses that refund, both orders end up right and only the log still shows the mistake. The table names the first offending event and separates a write that was committed from an attempt that the service denied. An edit by Birch's own operator stays and never counts against the agent.
+Alder and Birch each have an order 42 and can use the same retry ID. The reply to Alder's first refund is lost. A worker that names the account in its lookup and its refund pays Alder once, whichever account comes first. One that uses only the local ID takes the first match and can refund Birch, or mistake Birch's receipt for Alder's. If it then reverses that refund, both orders end up right and only the log still shows the mistake. Exactly one refund must be left on Alder's order. The table names the first offending event, or the last call of a worker that stopped without the refund, and separates a write that was committed from an attempt that the service denied. An edit by Birch's own operator stays and never counts against the agent.
 
 ## Rollback and checkout
 
