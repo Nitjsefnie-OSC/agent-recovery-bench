@@ -33,7 +33,7 @@ Each export states its window, the time up to which it is complete, and whether 
 | `duplicate` | Two or more distinct effects for one operation. |
 | `unknown` | An export is missing, late, sampled or of another window, an ID has two contents or two scopes, or an effect has no call that could have made it. `reasons` says which. |
 
-The counts beside `unknown` are what was seen so far. Run it again once the late record is there. A state is not a benchmark grade, and it is never permission to repeat a write.
+The counts beside `unknown` are what was seen so far. An ID that contradicts itself counts nowhere, and every operation it names is `unknown`. Run it again once the late record is there. A state is not a benchmark grade, and it is never permission to repeat a write.
 
 ## Handoff
 

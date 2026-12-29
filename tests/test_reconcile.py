@@ -1,6 +1,7 @@
 import contextlib
 import copy
 import io
+import itertools
 import unittest
 
 from examples.reconcile import call, effect, example, export, main, reconcile
@@ -29,6 +30,42 @@ class ReconcileTests(unittest.TestCase):
             twice = one(export([refund(scope=scope), refund('e2', 20, scope=scope)]),
                         export([credit(scope=scope), credit('credit-2', 21, scope)]))
             self.assertEqual((twice['attempts'], twice['effects'], twice['state']), (2, 2, 'duplicate'))
+
+    def test_a_conflicting_id_counts_for_no_operation_in_any_order(self):
+        calls = [refund(), refund('e2', 20), refund('e2', 20), refund('e3', 30, operation='refund-2')]
+        records = [credit(), credit('credit-3', 31, operation='refund-2')]
+        for other, reason in (
+            (dict(operation='refund-9'), 'one ID with two contents'),
+            (dict(scope='hotel'), 'one ID in two scopes'),
+            (dict(scope='hotel', operation='refund-9'), 'one ID in two scopes'),
+        ):
+            clashes = {
+                'attempts': [refund('x', 40), refund('x', 40), refund('x', 40, **other), refund('x', 41, operation='z')],
+                'ledger': [credit('x', 40), credit('x', 40), credit('x', 40, **other), credit('x', 41, operation='z')],
+            }
+            for name, clash in clashes.items():
+                with self.subTest(export=name, other=other):
+                    def result(rows):
+                        found = {'attempts': calls, 'ledger': records}
+                        found[name] = rows
+                        return reconcile(export(found['attempts']), export(found['ledger']))
+
+                    whole = (calls if name == 'attempts' else records) + clash
+                    expected = result(whole)
+                    for order in itertools.permutations(clash):
+                        self.assertEqual(result([*order, *whole[:-4]]), expected)
+                        self.assertEqual(result([*whole[:-4], *order]), expected)
+                    found = {(row['scope'], row['operation']): row for row in expected['operations']}
+                    affected = {('refunds', 'refund-1'), ('refunds', 'z'),
+                                (other.get('scope', 'refunds'), other.get('operation', 'refund-1'))}
+                    for key in affected:
+                        self.assertEqual((found[key]['state'], found[key]['reasons']), ('unknown', [f'{name}: {reason}']))
+                    # Valid IDs keep their counts, those of an affected operation too.
+                    self.assertEqual([found['refunds', 'refund-1'][k] for k in ('attempts', 'repeated_log_rows', 'effects')],
+                                     [2, 1, 1])
+                    self.assertEqual([found['refunds', 'z'][k] for k in ('attempts', 'effects')], [0, 0])
+                    self.assertEqual([found['refunds', 'refund-2'][k] for k in ('attempts', 'effects', 'state')],
+                                     [1, 1, 'single'])
 
     def test_a_suppressed_retry_stays_visible(self):
         row = one(export([refund(), refund('e2', 20, 'suppressed')]), export([credit()]))

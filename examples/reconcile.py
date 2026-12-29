@@ -9,8 +9,6 @@ with the reasons, beside what was seen so far.
 
 The rows are synthetic. The function reads two exports and never calls a service.
 """
-from collections import Counter
-
 from recovery_bench.validation import require
 
 ROW = {'attempts': ('event', 'reply'), 'ledger': ('effect',)}
@@ -27,7 +25,7 @@ def when(value):
 
 
 def checked(name, source):
-    """The rows of one export, each ID once, with the count of the repeats of each."""
+    """The rows of one export by ID: those with one content once, and the groups that contradict themselves."""
     require(isinstance(source, dict)
             and set(source) == {'start', 'end', 'complete_through', 'sampled', 'rows'},
             f'{name}: unexpected fields')
@@ -37,17 +35,15 @@ def checked(name, source):
             f'{name}: bad complete_through')
     require(type(source['sampled']) is bool and isinstance(source['rows'], list), f'{name}: bad export')
     fields = {'scope', 'operation', 'at', *ROW[name]}
-    first, conflicting, repeats = {}, [], Counter()
+    groups = {}
     for row in source['rows']:
         require(isinstance(row, dict) and set(row) == fields, f'{name}: unexpected row fields')
         require(when(row['at']) and all(text(row[f]) for f in fields - {'at'}), f'{name}: bad row')
         require(name != 'attempts' or row['reply'] in REPLIES, f'{name}: unknown reply')
-        known = first.setdefault(row[ROW[name][0]], row)
-        if known == row:
-            repeats[row[ROW[name][0]]] += 1
-        else:
-            conflicting.append((known, row))
-    return list(first.values()), conflicting, repeats
+        groups.setdefault(row[ROW[name][0]], []).append(row)
+    valid = {key: group for key, group in groups.items() if all(row == group[0] for row in group)}
+    conflicting = [group for key, group in groups.items() if key not in valid]
+    return [group[0] for group in valid.values()], conflicting, {key: len(group) for key, group in valid.items()}
 
 
 def gaps(name, source):
@@ -71,18 +67,20 @@ def reconcile(attempts, ledger):
 
     An export is `None` when it is missing. Its window is `start` <= `at` < `end`.
     `complete_through` is the time up to which its owner says that no row is left to
-    come. The counts of an entry are what was observed. `state` is `none`, `single`
-    or `duplicate` business effects, or `unknown` when the evidence cannot tell.
+    come. The counts of an entry are what was observed. An ID with two contents or two
+    scopes counts nowhere, and every operation that it names is `unknown`. `state` is
+    `none`, `single` or `duplicate` business effects, or `unknown` when the evidence
+    cannot tell.
     """
     exports = {'attempts': attempts, 'ledger': ledger}
     rows, doubts, repeats = {}, {}, {}
     for name, source in exports.items():
         rows[name], conflicting, repeats[name] = (checked(name, source) if source is not None
-                                                  else ([], [], Counter()))
-        for pair in conflicting:
-            reason = ('one ID in two scopes' if pair[0]['scope'] != pair[1]['scope']
+                                                  else ([], [], {}))
+        for group in conflicting:
+            reason = ('one ID in two scopes' if len({row['scope'] for row in group}) > 1
                       else 'one ID with two contents')
-            for row in pair:
+            for row in group:
                 doubts.setdefault((row['scope'], row['operation']), set()).add(f'{name}: {reason}')
     coverage = {name: gaps(name, source) for name, source in exports.items()}
     shared = [reason for found in coverage.values() for reason in found]
@@ -96,7 +94,8 @@ def reconcile(attempts, ledger):
                           for name in ROW)
         reached = [row for row in calls if row['reply'] != 'suppressed']
         reasons = shared + sorted(doubts.get(key, ()))
-        if effects and not reached:
+        # A call whose ID contradicts itself may be the one that made it.
+        if effects and not reached and not any(reason.startswith('attempts') for reason in doubts.get(key, ())):
             reasons.append('an effect without an observed call that could have made it')
         state = 'unknown' if reasons else STATES.get(len(effects), 'duplicate')
         operations.append({
