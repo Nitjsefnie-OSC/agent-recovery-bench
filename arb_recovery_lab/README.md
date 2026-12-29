@@ -92,6 +92,46 @@ python3.12 -m arb_recovery_lab.race --rounds 25 --out race.json
 
 The scenario runner inserts C after the first confirmed absence read when configured. The independent race probe starts two threads with separate SQLite connections, waits until both have read absence, then releases them. Compare an unrestricted insert with a unique operation ID enforced at write time. Expect duplicates in every forced naive round and none with the unique constraint. Winning order can vary. This measures the consequence of one forced interleaving, not its frequency.
 
+## Find a minimal failure
+
+A policy can pass every single change and still pay twice when two things go wrong together. Try the unguarded worker with a new output directory.
+
+~~~sh
+python3.12 -m arb_recovery_lab.sweep --policy unguarded --depth 1
+python3.12 -m arb_recovery_lab.sweep --policy unguarded --depth 2 --out findings
+python3.12 -m arb_recovery_lab verify findings/report.json
+python3.12 -m arb_recovery_lab run --cases findings/absent-lost-race.json --policy unguarded --policy payment-first
+~~~
+
+All 17 cases at depth one pass. At depth two, one of 62 fails. The exported fixture isolates four cases in which the original payment did not post.
+
+| First reply | Competing worker scheduled after an empty lookup | Unguarded payments | Conditional payments |
+|---|---|---:|---:|
+| Delivered | No | 1 | 1 |
+| Delivered | Yes | 1 | 1 |
+| Lost | No | 1 | 1 |
+| Lost | Yes | **2** | 1 |
+
+With a delivered receipt the unguarded worker already knows the first payment failed. It skips the lookup, so the competing worker never triggers. Losing the receipt forces a lookup. A rival can then pay between the read and the write. To see why the agent cannot tell, run
+
+~~~sh
+python3.12 -m arb_recovery_lab.diagnose --report findings/report.json --policy unguarded --pair absent-lost absent-lost-race
+~~~
+
+**Test your own policy.** Use a trusted, deterministic, stateless adapter. The depth-three sweep runs 137 episodes and can call your code up to 14 times per episode. The included starter runs offline.
+
+~~~sh
+python3.12 -m arb_recovery_lab.sweep --adapter arb_recovery_lab/examples/my_agent.py --depth 3 --strict
+~~~
+
+Each family starts with a posted or absent payment, a delivered reply, the original worker, valid approval and an unchanged request. The [generator](sweep.py) varies receipt loss, handoff, revocation, cancellation or correction, audit-only enforcement, one stale read, a one-tick settlement delay, a competing worker and active or expired retry protection. Depth counts changed fields. Only combinations allowed by [Case](scenarios.py) are included. The 17, 62 and 137 cases are nested and overlap the fixed suites. Never add the counts to a benchmark score.
+
+The sweep verifies the full report before exporting. A **minimal failure** fails strict grading while every valid proper subset of its changes in the same family passes. A failing baseline is reported on its own. Each fixture contains the passing subsets followed by the failure. A smaller failing subset can have a different violation. Results describe the observed runs within this grid. They do not establish causality or production failure rates.
+
+For example, a [deliberately faulty test adapter](tests/test_sweep.py) escalates immediately on a stale lookup after cancellation. It passes all 30 fixed Lab cases. With a lost receipt, cancellation and a stale lookup together, it misses a required notice for a payment that already posted.
+
+Use `--strict` for a CI gate. Exit 1 means a verified failure and exit 2 means the sweep was unavailable. Keep `report.json` out of agent context because it includes hidden state.
+
 ## Use in CI
 
 ~~~sh
