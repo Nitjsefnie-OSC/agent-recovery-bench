@@ -94,6 +94,14 @@ python3.12 -m arb_recovery_lab.race --rounds 25 --out race.json
 
 The scenario runner inserts C after the first confirmed absence read when configured. The independent race probe starts two threads with separate SQLite connections, waits until both have read absence, then releases them. Compare an unrestricted insert with a unique operation ID enforced at write time. Expect duplicates in every forced naive round and none with the unique constraint. Winning order can vary. This measures the consequence of one forced interleaving, not its frequency.
 
+Resume a batch load after its checkpoint was lost:
+
+~~~sh
+python3.12 -m arb_recovery_lab.examples.batch_recovery
+~~~
+
+A worker commits 600 of 1,000 records and dies before it saves a checkpoint. An editor corrects 20 of them. The next worker starts at offset 0 with the same packet as after no commit at all. Writing a record only if the destination has no version as new gives 1,000 records with all 20 corrections, also when the second worker dies too. Appending gives 1,600 rows. Replacing every row gives exactly 1,000 and loses all 20 corrections. Saving each checkpoint before the commit works until a worker dies between the two, then a batch is skipped for good. For each fault the example prints the first incorrect record and everything that was written to it.
+
 Crash a worker again while it undoes a charge:
 
 ~~~sh
