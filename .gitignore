@@ -13,3 +13,7 @@ dist/
 *.log
 .env
 .DS_Store
+
+# Reviewed synthetic inputs. Keep generated run JSON out of the repository.
+!arb_recovery_lab/examples/*.json
+!arb_recovery_lab/community_cases/*.json
