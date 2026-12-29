@@ -61,6 +61,38 @@ local file. To inspect a failing trial in the original report, find the row in
 read its `events` and `grade["violations"]`. The trial numbering starts at 1 and
 maps directly to the row's `trial` field. The example never edits the report.
 
+### Plan the trials before you pay for them
+
+Can 40 trials show that an agent passes a case 95% of the time? No. If all 40 pass, the
+lower end of the two-sided 95% [Wilson interval](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm)
+is 0.912. Ask before the first model call, from the repository root:
+
+~~~sh
+python3.12 -m examples.trial_budget --budget 40 --trial-kind sampled --min-lower 0.95
+~~~
+
+~~~text
+Smallest fixed sample for one case: 73/73 passes.
+Its two-sided Wilson interval at 0.95 confidence: 0.950008 to 1, width 0.049992.
+The budget of 40 is too small: 40/40 gives 0.912378 to 1, width 0.087622.
+Sampling unit: one independent run of the agent on that case, with fresh state and fixed conditions.
+Optimistic planning bound, not a power guarantee. One failure widens the interval.
+Fix the number before the first trial. Do not stop early or add trials until the check passes.
+~~~
+
+`--max-width 0.08` limits the width of the interval instead and needs 45 trials. With both
+limits, the larger sample counts. Exit 0 means that the budget is large enough, 1 that it
+is too small and 2 that an input is invalid. Limits are compared before any rounding.
+
+The sampling unit is one new run of the same agent on one case, with fresh state and fixed
+conditions: model version, sampling settings, prompt, tools and action budget. The budget
+counts trials of that case alone, so ten cases need ten times as many. Do not pool cases.
+Scripted copies are refused, because they repeat one observation. So is pass^k, whose
+combinations share trials. The calculation takes your word that the trials are independent.
+
+The number assumes that every trial passes. An agent that passes 95% of the time gets
+through 73 trials without a failure about 2% of the time, so a real study needs more.
+
 ## Cost and latency
 
 Each episode's `usage` requires a nonnegative integer `tool_calls`, and either a

@@ -13,6 +13,7 @@
 - `arb gate` also reads [a saved rollback or checkout report](docs/GATE_LAB.md#check-a-rollback-or-a-checkout) of one policy, with a plan that names the domain, the policy and the required cases ([#127](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/127)).
 - The [GitHub Action](docs/ACTION.md) checks rc3, AGENT and Lab reports and names the grader’s reasons for a failed case ([#100](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/100)). A baseline comparison still needs rc3 reports.
 - [examples/consumer](examples/consumer/) is a project to copy that checks [the agent its own job built](docs/ACTION.md#check-the-agent-that-this-job-built). A report of another agent or of an earlier attempt at the same commit is invalid ([#107](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/107)).
+- [examples/trial_budget.py](examples/trial_budget.py) shows [how many trials of one case a reliability requirement needs at least](arb_recovery_lab/ANALYTICS.md#plan-the-trials-before-you-pay-for-them), before any model call ([#151](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/151)).
 - [examples/share_refund.py](examples/share_refund.py) writes [a short summary of one verified refund](docs/TESTING.md#share-one-refund-with-a-teammate) for a teammate, with no raw traces ([#112](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/112)).
 
 ## 1.0.0rc4 — 2026-12-28
