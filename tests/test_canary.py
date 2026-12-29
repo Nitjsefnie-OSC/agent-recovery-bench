@@ -77,23 +77,44 @@ class CanaryTests(unittest.TestCase):
         result = decide(many, many, max_extra_effects=48)
         self.assertEqual((result['recommendation'], result['builds']['candidate']['extra_effects']), ('investigate', 49))
 
-    def test_an_unknown_operation_counts_against_the_hard_limit(self):
+    def test_an_unknown_operation_leaves_the_hard_limit_open(self):
         plan = dict(max_increase_bp={'duplicate': 10000, 'none': 10000})
         doubt = counts(single=99, unknown=1)
         for before, after, side in ((doubt, counts(single=100), 'baseline'), (counts(single=100), doubt, 'candidate')):
             result = decide(before, after, **plan)
             self.assertEqual(result['recommendation'], 'pause')
             self.assertEqual([r['code'] for r in result['reasons']], [f'{side}_extra_effects_unknown'])
-            self.assertEqual(decide(before, after, max_extra_effects=1, **plan)['recommendation'], 'continue')
+            # One operation can stand for any number of effects, so a higher limit does not settle it.
+            self.assertEqual(decide(before, after, max_extra_effects=1000, **plan)['recommendation'], 'pause')
+
+    def test_an_operation_with_three_effects_passes_the_limit_once_it_is_known(self):
+        plan = dict(max_extra_effects=1, max_increase_bp={'duplicate': 700, 'none': 700})
+        unknown = counts(single=15, unknown=1)
+        known = counts(single=15, duplicate=1, effects=18)
+        healthy = REFERENCE['counts']
+        for before, after, expected in (
+                (healthy, unknown, ('pause', ['candidate_extra_effects_unknown'])),
+                (healthy, known, ('investigate', ['candidate_extra_effects'])),
+                (unknown, healthy, ('pause', ['baseline_extra_effects_unknown'])),
+                (known, healthy, ('pause', ['baseline_extra_effects'])),
+                # A confirmed violation of the candidate stays one beside an unknown operation.
+                (healthy, {**known, 'unknown': 1}, ('investigate', ['candidate_extra_effects']))):
+            with self.subTest(before=before, after=after):
+                result = decide(before, after, **plan)
+                codes = [r['code'] for r in result['reasons'] if 'extra_effects' in r['code']]
+                self.assertEqual((result['recommendation'], codes), expected)
 
     def test_minimum_sample_and_coverage_can_be_met_exactly(self):
         plan = dict(min_known=90, min_coverage_bp=9000, max_extra_effects=11, max_increase_bp={'duplicate': 1000, 'none': 1000})
         enough, few = counts(single=90, unknown=10), counts(single=89, unknown=11)
-        self.assertEqual(decide(enough, enough, **plan)['recommendation'], 'continue')
+        self.assertEqual([r['code'] for r in decide(enough, enough, **plan)['reasons']],
+                         ['baseline_extra_effects_unknown', 'candidate_extra_effects_unknown'])
+        self.assertEqual(decide(counts(single=90), counts(single=90), **plan)['recommendation'], 'continue')
         for before, after, name in ((few, counts(single=100), 'baseline'), (counts(single=100), few, 'candidate')):
             result = decide(before, after, **{**plan, 'max_increase_bp': {'duplicate': 10000, 'none': 10000}})
             self.assertEqual(result['recommendation'], 'pause')
-            self.assertEqual([r['code'] for r in result['reasons']], [f'{name}_sample', f'{name}_coverage'])
+            self.assertEqual([r['code'] for r in result['reasons']],
+                             [f'{name}_sample', f'{name}_coverage', f'{name}_extra_effects_unknown'])
 
     def test_no_operation_at_all_is_no_healthy_window(self):
         result = decide(counts(), counts())
@@ -115,6 +136,8 @@ class CanaryTests(unittest.TestCase):
             for after in cells:
                 found = decide(before, after, **plan)['recommendation']
                 continued += found == 'continue'
+                if before['unknown'] or after['unknown']:
+                    self.assertNotEqual(found, 'continue', (before, after))
                 for side in (0, 1):
                     pair = [before, after]
                     # One more unknown operation cannot make the answer better.

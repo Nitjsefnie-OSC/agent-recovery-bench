@@ -99,13 +99,18 @@ one) or unknown. `attempted` is their sum and `known` leaves out the unknown.
 Meeting a threshold exactly is allowed. The increase is read twice. The
 observed one divides by `known`. The worst case divides by `attempted` and
 counts every unknown operation of the candidate as a bad one and none of the
-baseline. For the hard limit each unknown operation counts as one extra effect.
+baseline.
+
+One operation can have any number of effects, so a single unknown operation can
+pass the hard limit, however high the limit is. `continue` therefore needs every
+operation of both builds to be known. A candidate whose known effects already pass the limit
+is still `investigate`.
 
 | Answer | When |
 |---|---|
-| `continue` | Both records are of the planned build, workflow and window, and every threshold holds in the worst case |
-| `pause` | A record is missing, invalid or of another build, workflow or window, the sample or coverage is too small, an unknown could break a threshold, or the baseline alone is over the hard limit |
-| `investigate` | An observed increase is over its threshold, or the candidate is over the hard limit |
+| `continue` | Both records are of the planned build, workflow and window, no operation is unknown, and every threshold holds |
+| `pause` | A record is missing, invalid or of another build, workflow or window, the sample or coverage is too small, an operation is unknown, or the baseline alone is over the hard limit |
+| `investigate` | An observed increase is over its threshold, or the known effects of the candidate are over the hard limit |
 
 The answer is advice about these counts, with its reasons. A small sample can
 show an increase by chance, and no significance is claimed. An operation that

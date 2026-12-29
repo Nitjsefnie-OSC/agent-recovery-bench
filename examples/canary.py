@@ -122,9 +122,10 @@ def compare(plan, baseline, candidate):
             # The candidate is the build to look into. A baseline over the limit is no control.
             note(f'{side}_extra_effects', 'investigate' if side == 'candidate' else 'pause',
                  f'{side}: {extra} extra effects, the hard limit is {limit}')
-        elif extra + unknown > limit:
-            note(f'{side}_extra_effects_unknown', 'pause', f'{side}: {extra} extra effects and {unknown} unknown '
-                 f'operations, which could pass the hard limit of {limit}')
+        elif unknown:
+            # One operation can have any number of effects, so no count of unknowns is a bound.
+            note(f'{side}_extra_effects_unknown', 'pause', f'{side}: {extra} extra effects are known, and the effects '
+                 f'of {unknown} unknown operations have no upper bound, so the hard limit of {limit} is not shown to hold')
 
     signals = None
     if len(records) == len(SIDES):
