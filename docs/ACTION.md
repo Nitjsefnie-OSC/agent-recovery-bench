@@ -164,3 +164,55 @@ Replace the same step with this one. It checks that a cancelled order also frees
 The consumer jobs run these three.
 
 Run `python -m unittest tests.test_recovery_action` from a checkout to reproduce these outcomes offline.
+
+## Watch the same cases on a schedule
+
+A recovery path can start failing with no release of yours, after a dependency changed. [examples/recovery_monitor.py](../examples/recovery_monitor.py) compares an approved baseline with the saved reports of later runs of the same cases. It works offline, on synthetic simulator reports.
+
+~~~sh
+python -m examples.recovery_monitor
+python -m examples.recovery_monitor monitor.json
+~~~
+
+The first command shows an unchanged, a regressed and a repaired history of the eight blackout refunds. For your own runs, write one file beside the reports:
+
+~~~json
+{
+  "format": "arb-monitor/1",
+  "baseline": {"revision": "v1", "sha256": "<sha256sum of baseline.json>", "accepted_failures": [], "report": "baseline.json"},
+  "schedule": [
+    {"start": 1798675200, "end": 1798761600, "revision": "v1"},
+    {"start": 1798761600, "end": 1798848000, "revision": "v2"}
+  ],
+  "runs": [
+    {"run_id": "7001", "attempt": 1, "revision": "v1", "started": 1798679000, "report": "run-7001.json"}
+  ]
+}
+~~~
+
+- **`schedule`** is your expectation: each window that has ended, from `start` up to but not including `end`, with the revision that should have run. Take it from your deployments, not from the reports. Any whole numbers work as times.
+- **`runs`** is what happened. Take the run ID, the attempt, the revision and the start from the job. A simulator report holds none of them, so a wrong entry here cannot be detected.
+- **`baseline`** is pinned by the hash of its file. `accepted_failures` names every case that fails in it, or the file is refused. To approve another baseline, change this entry in a review.
+
+A window counts only with exactly one run, the first attempt, of the expected revision, on the cases, seed and versions of the baseline. Everything else is a gap: no run, a second run or attempt, another revision, a run ID seen before, or a report that is damaged or of another suite.
+
+| Result | Meaning |
+|---|---|
+| `unchanged` | Every window counts, and no case changed. Accepted failures are still failures, and the summary counts them. |
+| `regressed` | A case that passed before fails in the last window that counts. |
+| `repaired` | Every window counts, and nothing that failed since the baseline still fails. |
+| `unknown` | There is a gap or a run outside the schedule, and no regression is open. |
+
+A gap neither closes a regression nor counts as healthy. New failures in such a window are listed as unverified. Each change names the first window and revision that show it, the last window verified before it, and the gaps between. That is when it was seen, not what caused it.
+
+The result is advice. The command exits 0 with any result and 2 for a file that it refuses. It sends no alert and calls no deployed tool. Reports stay where they are, so keep them, and this file, in private storage.
+
+To produce the reports, a scheduled job can run the step **Create this build's report** from the top of this page. This is an example to copy, and this repository does not run it:
+
+~~~yaml
+on:
+  schedule:
+    - cron: "17 4 * * *"
+~~~
+
+GitHub [may delay or drop a scheduled run, and disables the schedule of a public repository after 60 days without activity](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule). Such a run leaves a gap here. A scheduled job runs the last commit of the default branch, which may not be the build that you deployed.
