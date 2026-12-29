@@ -179,6 +179,8 @@ Run `uv build` from clean source to keep a source distribution (sdist) and wheel
 uv run --no-project --python 3.12 --with uv_build==0.11.33 scripts/check_dist.py
 ~~~
 
+The `dist` job of the [offline checks](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/.github/workflows/offline.yml) runs the same check on every push and pull request. Without uv, install the backend with `python -m pip install uv_build==0.11.33` and run `python scripts/check_dist.py`.
+
 The [distribution check](../scripts/check_dist.py) builds fresh artifacts in a temporary directory. It checks README links in both the checkout and unpacked sdist, rebuilds the wheel from the sdist and compares each packaged file. It then installs the wheel in a clean environment outside the checkout with no index or dependencies.
 
 The installed CLI must report the package version and produce four verified demo rows. The `--lucky` demo must show one payment for each policy with opposite verdicts. Gate checks cover pass, failure, a missing case and damaged evidence. The installed safe and blind-retry agents must match the source results, including payment counts of 1 and 1 for safe and 2 and 1 for blind retry.
