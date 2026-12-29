@@ -28,6 +28,14 @@ The inventory requires 113 tests. A core-only run passes 88 and skips 25 optiona
 
 `arb providers` lists backends. `arb run --config experiments/comparison.json --dry-run` plans without sending requests. Real inference requires explicit `--allow-live` and a local endpoint. Inventory queries such as `arb models` can contact a daemon. Neither is part of verification. Experiment directories have additional exit codes beyond the deterministic [exit codes](../README.md). Code 3 rejects a plan, 4 flags infrastructure failure and 5 indicates an incomplete, locked or unresolved run. Preserve incomplete evidence and inspect before resuming.
 
+## Node.js reader
+
+~~~sh
+node --test examples/node/read-demo.test.mjs
+~~~
+
+It needs Node.js 18 or newer and no packages. One test reads a fresh `recovery_bench demo --json` export and is skipped without Python 3.12.
+
 ## Optional LangGraph
 
 Dependency setup needs a populated cache or package index. Use the pinned set for verification. The `langgraph` package extra also exposes both direct dependencies.
@@ -64,4 +72,12 @@ The policy sees identical views in both cases, so the single credit in the last 
 
 ## Compatibility and packaging
 
-`python legacy/bench.py --help` covers the original 30 simulator cases. `python legacy/arb.py --help` covers the separate legacy graph runner. Use `arb` or `python -m recovery_bench` for the current grid. Run `uv build` from clean source to build the sdist and wheel. The build backend is uv_build 0.11.x. The checkout includes no external dependencies or model weights.
+`python legacy/bench.py --help` covers the original 30 simulator cases. `python legacy/arb.py --help` covers the separate legacy graph runner. Use `arb` or `python -m recovery_bench` for the current grid. The checkout includes no external dependencies or model weights.
+
+Run `uv build` from clean source to build the sdist and wheel. The build backend is uv_build 0.11.x. Before a release, check both files from a fresh checkout. An untracked file there could end up in the archive and hide that a tracked one is missing.
+
+~~~sh
+uv run --no-project --python 3.12 --with uv_build==0.11.33 scripts/check_dist.py
+~~~
+
+This puts the build backend in an environment of its own, and the script builds in a temporary folder. It checks the README links in the checkout and in the unpacked sdist, installs the wheel into a new environment with no index and no dependencies, and runs `arb demo --json` there. It ends with `agent_recovery_bench-1.0.0rc3.tar.gz and agent_recovery_bench-1.0.0rc3-py3-none-any.whl are ready`. A failed step is named and exits with 1. Recovery Lab stays source-only: the sdist has its guides, the wheel has none of it.
