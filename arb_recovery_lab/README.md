@@ -94,6 +94,14 @@ python3.12 -m arb_recovery_lab.race --rounds 25 --out race.json
 
 The scenario runner inserts C after the first confirmed absence read when configured. The independent race probe starts two threads with separate SQLite connections, waits until both have read absence, then releases them. Compare an unrestricted insert with a unique operation ID enforced at write time. Expect duplicates in every forced naive round and none with the unique constraint. Winning order can vary. This measures the consequence of one forced interleaving, not its frequency.
 
+Crash a worker again while it undoes a charge:
+
+~~~sh
+python3.12 -m arb_recovery_lab.examples.compensation_restart
+~~~
+
+A checkout worker dies after its charge commits, and the customer cancels. The replacement is killed just before the refund commits, just after, or after it saves the receipt. The first two crashes leave the same checkpoint and a different number of refunds. A last worker that looks the refund up leaves one charge and one refund every time. One that sends an unconfirmed refund again pays it twice if the first had committed. Each worker is a new process and is killed at a point it reports, never after a delay.
+
 ## Rollback and checkout
 
 **Can a healthy deployment hide a lost hotfix? Can a refund leave stock reserved?** Run these two independent, offline suites from the checkout with Python 3.12+. Each compares a reference with two deliberately faulty strategies. Use new paths for reports.
