@@ -30,10 +30,10 @@ def evaluate():
     candidate = Path(os.environ['ARB_CANDIDATE']).absolute()
     baseline = os.environ.get('ARB_BASELINE')
     requirements = read(plan)
-    # The plan selects the reader. AGENT and Lab plans name their schema.
+    # The plan selects the reader. AGENT, Lab and workflow plans name their schema.
     recovery = 'schema' in requirements
     if recovery and baseline:
-        return 2, ['A baseline comparison needs rc3 simulator reports. Remove `baseline` for AGENT and Lab.']
+        return 2, ['A baseline comparison needs rc3 simulator reports. Remove `baseline` for AGENT, Lab and workflows.']
     proc = subprocess.run(
         [*GATE, '--plan', plan, candidate], cwd=ROOT, capture_output=True, timeout=120)
     # An exit code alone says nothing about a failed case. Cross-check the exact

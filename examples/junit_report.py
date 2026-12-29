@@ -37,7 +37,7 @@ def junit_report(report):
 
 
 def violations(report):
-    """The reasons of each failing case in a verified AGENT or Lab report, over all its trials."""
+    """The reasons of each failing case in a verified AGENT, Lab or workflow report, over all its trials."""
     found = {}
     for row in report['rows'] if 'rows' in report else report['episodes']:
         for reason in row['grade']['violations']:
@@ -51,7 +51,9 @@ def recovery_junit(plan, report):
     suite = ET.Element('testsuite', name='Agent Recovery Bench', errors='0', skipped='0')
     reasons = violations(report)
     # Leave out the agent, policy and build. They are declared, not verified.
-    classname = f"{plan['schema'].partition('/')[0].replace('-', '.')}.{plan['suite']}"
+    # A workflow plan names a domain in place of a suite.
+    group = plan['domain'] if 'domain' in plan else plan['suite']
+    classname = f"{plan['schema'].partition('/')[0].replace('-', '.')}.{group}"
     for name in plan['required_cases']:
         case = ET.SubElement(suite, 'testcase', classname=classname, name=name)
         if name in reasons:

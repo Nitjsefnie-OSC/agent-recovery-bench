@@ -1,6 +1,6 @@
 # Check required recovery cases in GitHub Actions
 
-Use [the composite action](../action.yml) with Python 3.12+ and one saved report. It validates evidence offline and runs no adapter. The plan selects the format: an rc3 simulator report, an [AGENT pair](#check-a-saved-agent-pair) or a [Recovery Lab report](#check-a-recovery-lab-report).
+Use [the composite action](../action.yml) with Python 3.12+ and one saved report. It validates evidence offline and runs no adapter. The plan selects the format: an rc3 simulator report, an [AGENT pair](#check-a-saved-agent-pair), a [Recovery Lab report](#check-a-recovery-lab-report) or a [checkout or rollback report](#check-a-checkout-or-a-rollback).
 
 Set the repository variable `ARB_SHA` to a reviewed 40-character ARB commit containing the action. This example checks out that revision in `arb/` and uses its synthetic adapter as the sample build. To check your own code, start from [the consumer project](#check-the-agent-that-this-job-built) or build your trusted adapter in this same job and replace the sample adapter path. Keep the [plan](GUIDE.md#require-specific-cases-before-release) under team control. A `custom` label cannot identify a build. Generate a fresh report for every build and never restore the candidate from cache.
 
@@ -129,8 +129,38 @@ Replace the same step with this one.
 | Use `--agent blind-retry` with `"agent": "blind-retry"` and `"model": "scripted"`, or `--policy blind-retry` with the same `policy` | 1 | fail | `absent-…` fails with one payment. Nothing had confirmed that the first was absent |
 | Let the AGENT adapter return `"not_a_tool"` | 2 | None, the action does not run | Summary of the report step says **invalid run**, no XML |
 | Change `build_id` in the AGENT plan, or `suite` in the Lab plan to `all` | 2 | invalid | No verified case, no XML |
-| Set `baseline` with either format | 2 | invalid | Summary says that a comparison needs rc3 reports |
+| Set `baseline` with either format, or with a checkout or rollback report | 2 | invalid | Summary says that a comparison needs rc3 reports |
 
 The consumer jobs run a pass, a failure and an invalid run of both formats, and an AGENT run with an invalid decision.
+
+## Check a checkout or a rollback
+
+Replace the same step with this one. It checks that a cancelled order also frees its stock.
+
+~~~yaml
+      - name: Create this build's report
+        working-directory: arb
+        run: |
+          cat > "$RUNNER_TEMP/plan.json" <<'JSON'
+          {
+            "schema": "arb-workflows/1",
+            "domain": "checkout",
+            "policy": "reference",
+            "required_cases": ["ship-applied-continue", "reserve-applied-cancel"]
+          }
+          JSON
+          python -m arb_recovery_lab.workflows run checkout --policy reference \
+            --out "$RUNNER_TEMP/candidate.json"
+~~~
+
+[The plan fields](GATE_LAB.md#check-a-rollback-or-a-checkout) are those of `arb gate`. For your own agent, use `--adapter` with its path in place of `--policy reference`, and `"policy": "adapter/local"`. That label is the same for every adapter, so make the report in the job that built it.
+
+| Try in a fresh job | Exit | Verdict | Required case |
+|---|---|---|---|
+| Run the step above | 0 | pass | The order ships, and the cancelled one leaves no stock reserved |
+| Use `payment-only` for both policies | 1 | fail | `reserve-applied-cancel`: orphaned reservation |
+| Change `domain` in the plan to `rollback` | 2 | invalid | No verified case, no XML |
+
+The consumer jobs run these three.
 
 Run `python -m unittest tests.test_recovery_action` from a checkout to reproduce these outcomes offline.

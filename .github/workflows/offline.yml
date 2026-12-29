@@ -91,6 +91,9 @@ jobs:
           - {example: lab-pass, format: lab, policy: payment-first, suite: core, code: 0, verdict: pass}
           - {example: lab-fail, format: lab, policy: blind-retry, suite: core, code: 1, verdict: fail}
           - {example: lab-missing, format: lab, policy: payment-first, suite: all, code: 2, verdict: invalid}
+          - {example: checkout-pass, format: workflow, policy: reference, domain: checkout, code: 0, verdict: pass}
+          - {example: checkout-fail, format: workflow, policy: payment-only, domain: checkout, code: 1, verdict: fail}
+          - {example: checkout-wrong-domain, format: workflow, policy: reference, domain: rollback, code: 2, verdict: invalid}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -124,6 +127,13 @@ jobs:
           {"schema":"arb-lab/0.1","suite":"${{ matrix.suite }}","policy":"${{ matrix.policy }}","trials":1,"trial_kind":"scripted","required_cases":["absent-retained-handoff-lost"]}
           JSON
           python -m arb_recovery_lab run --suite core --policy ${{ matrix.policy }} --out "$RUNNER_TEMP/candidate.json"
+      - name: Prepare an independent checkout plan and a fresh report
+        if: matrix.format == 'workflow'
+        run: |
+          cat > "$RUNNER_TEMP/plan.json" <<'JSON'
+          {"schema":"arb-workflows/1","domain":"${{ matrix.domain }}","policy":"${{ matrix.policy }}","required_cases":["ship-applied-continue","reserve-applied-cancel"]}
+          JSON
+          python -m arb_recovery_lab.workflows run checkout --policy ${{ matrix.policy }} --out "$RUNNER_TEMP/candidate.json"
       - name: Prepare an independent plan and a fresh report
         if: ${{ !matrix.format }}
         run: |

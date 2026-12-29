@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import patch
 from xml.etree import ElementTree as ET
 
-from arb_recovery_lab import report as lab
+from arb_recovery_lab import report as lab, workflows
 from arb_recovery_lab.scenarios import SUITES
 from recovery_bench import VERSIONS
 from recovery_bench.reporting import run
@@ -189,6 +189,50 @@ class RecoveryAction(unittest.TestCase):
                 self.assertEqual(suite.find('testcase').get('name'), saved.ABSENT)
                 self.assertEqual(suite.find('testcase/failure').get('message'), reason)
 
+    def test_checkout_and_rollback_verdicts(self):
+        for plan, passed, optional, reason in (
+                (saved.CHECKOUT, 'ship-applied-continue', 'ship-dropped-cancel', 'Orphaned reservation'),
+                (saved.ROLLBACK, 'applied-none', 'applied-before', 'Hotfix overwritten')):
+            domain, (failed,) = plan['domain'], plan['required_cases']
+            plan = dict(plan, required_cases=[passed, failed])
+            with self.subTest(domain=domain, verdict='pass'):
+                summary = self.check_saved(dict(plan, policy='reference'), workflows.run(domain, 'reference'), 0)
+                self.assertIn(f'Required: 2. Failed: 0.\n\nPassed: `{passed}`, `{failed}`\n', summary)
+                self.assertEqual(self.results(), (f'arb.workflows.{domain}', {passed: None, failed: None}))
+            with self.subTest(domain=domain, verdict='fail'):
+                summary = self.check_saved(plan, workflows.run(domain, plan['policy']), 1)
+                self.assertIn(f'Required: 2. Failed: 1.\n\n- `{failed}` · {reason}\n', summary)
+                # In checkout this case fails too, but the plan does not require it.
+                self.assertNotIn(optional, summary)
+                self.assertEqual(self.results(), (f'arb.workflows.{domain}', {passed: None, failed: reason}))
+
+    def test_unverified_workflow_reports_are_invalid(self):
+        reports = {plan['domain']: workflows.run(plan['domain'], plan['policy'])
+                   for plan in (saved.CHECKOUT, saved.ROLLBACK)}
+        for plan, other in ((saved.CHECKOUT, 'rollback'), (saved.ROLLBACK, 'checkout')):
+            report = reports[plan['domain']]
+            index, row = next((i, row) for i, row in enumerate(report['rows']) if row['case'] in plan['required_cases'])
+            rest = [row for i, row in enumerate(report['rows']) if i != index]
+            for changed in (dict(report, rows=rest), dict(report, rows=report['rows'][:-1]),
+                            dict(report, domain=other), reports[other], self.core):
+                self.check_saved(plan, changed, 2)
+            # A failed case that claims a pass, then one without its effects.
+            for change in (dict(grade=dict(row['grade'], passed=True, violations=[])), dict(effects=[])):
+                rows = [*report['rows']]
+                rows[index] = dict(row, **change)
+                self.check_saved(plan, dict(report, rows=rows), 2)
+            self.check_saved(dict(plan, domain=other), report, 2)
+            self.check_saved(dict(plan, policy='reference'), report, 2)
+
+    def results(self):
+        """The class name and the reason of each test in the XML, whose totals have to agree."""
+        suite = ET.parse(self.junit).getroot()
+        reasons = {test.get('name'): getattr(test.find('failure'), 'text', None) for test in suite}
+        failures = [reason for reason in reasons.values() if reason]
+        self.assertEqual((suite.get('tests'), suite.get('failures')), (str(len(suite)), str(len(failures))))
+        (classname,) = {test.get('classname') for test in suite}
+        return classname, reasons
+
     def test_one_failed_trial_fails_the_case(self):
         plan = dict(saved.LAB, policy='adapter/worker', trials=2, trial_kind='sampled',
                     required_cases=[saved.POSTED, saved.ABSENT])
@@ -217,7 +261,8 @@ class RecoveryAction(unittest.TestCase):
         self.check_saved(dict(seed=42, versions=VERSIONS, required_cases=[REQUIRED]), self.core, 2)
 
     def test_baseline_is_refused_for_saved_formats(self):
-        for plan, report in ((saved.AGENT, self.pair), (saved.LAB, self.core)):
+        checkout = workflows.run('checkout', 'payment-only')
+        for plan, report in ((saved.AGENT, self.pair), (saved.LAB, self.core), (saved.CHECKOUT, checkout)):
             self.assertIn('A baseline comparison needs rc3', self.check_saved(plan, report, 2, baseline=report))
 
     def test_marker_in_saved_formats(self):
@@ -226,6 +271,9 @@ class RecoveryAction(unittest.TestCase):
         self.check_saved(worker, dict(self.retry_pair, agent=MARKER, model='local-adapter', build_id=MARKER), 1)
         report = lab.run('core', adapter=lambda view: MARKER, label=MARKER)
         self.assertIn('Invalid action', self.check_saved(dict(saved.LAB, policy='adapter/' + MARKER), report, 1))
+        bad = workflows.run('checkout', agent=lambda view: 'finish')
+        bad['rows'][0]['history'][0]['action'] = '\n::error::' + MARKER
+        self.check_saved(dict(saved.CHECKOUT, policy='adapter/local'), bad, 2)
         bad = deepcopy(self.pair)
         bad['episodes'][0]['actions'][0] = '\n::error::' + MARKER
         self.check_saved(worker, bad, 2)
