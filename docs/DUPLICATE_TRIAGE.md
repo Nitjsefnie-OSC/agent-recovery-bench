@@ -16,6 +16,25 @@ Before any further write, ask the service owner to compare the original request 
 
 Do not infer success from a `reserved`, `credited`, or similar status when the underlying effect count disagrees. Likewise, do not infer a duplicate from a repeated tool call if the service confirms idempotency and one effect.
 
+## Compare two exports offline
+
+The [reconcile example](../examples/reconcile.py) sorts these findings for a list of observed calls and a ledger export. It runs on synthetic refunds and hotel bookings, reads no database and calls no service.
+
+```sh
+python -m examples.reconcile
+```
+
+Each export states its window, the time up to which it is complete, and whether it is sampled. Rows are joined by scope and operation alias, and each event or effect ID counts once.
+
+| State | What it says |
+|---|---|
+| `none` | Both exports cover the window and the ledger has no effect, even if a call answered `credited`. |
+| `single` | One effect. A suppressed retry stays in the call count. |
+| `duplicate` | Two or more distinct effects for one operation. |
+| `unknown` | An export is missing, late, sampled or of another window, an ID has two contents or two scopes, or an effect has no call that could have made it. `reasons` says which. |
+
+The counts beside `unknown` are what was seen so far. Run it again once the late record is there. A state is not a benchmark grade, and it is never permission to repeat a write.
+
 ## Handoff
 
 Use synthetic aliases only. Do not attach raw prompts, customer identifiers, credentials, or private logs.
