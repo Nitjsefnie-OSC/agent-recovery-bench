@@ -1,0 +1,61 @@
+# Comparing recovery policies locally
+
+Run the evidence verifier before interpreting a comparison. The Python functions
+`summarize(report, k=2)` and `board(report, k=2)` in `arb_recovery_lab.analytics`
+accept one combined report. The first returns JSON-compatible records in manifest order.
+The second returns Markdown ordered by strict passes, then fewer unauthorized effects,
+fewer unauthorized attempts and policy name. Neither publishes results.
+
+## What makes two runs comparable?
+
+Use the same task version, case set, fault schedule, policy inputs, action budget and
+grader across policies. Keep model version, sampling configuration, tool prices and
+timing boundaries with the run. The report must include every policy × case × trial
+combination exactly once, with trials numbered from 1. A missing row, invalid metric,
+or inconsistent case definition invalidates the comparison. The checker cannot
+detect a deliberately trimmed manifest. Confirm the case list against the frozen
+suite before accepting a submission. An unavailable run should be disclosed and
+investigated rather than quietly omitted.
+
+- **Strict pass** counts the grader's passing episodes. A justified escalation can
+  pass even though the employee still needs help.
+- **Completed** counts completed business outcomes independently of the grade.
+  An unauthorized attempt can fail the episode despite a correct final state.
+- **New failures** uses delivered trials that passed as the denominator. It counts
+  how many paired lost-receipt trials failed. Match trial, prior status, approval,
+  route and optional pair ID. This contrast requires identical conditions except
+  for receipt delivery. Incomplete or ambiguous pairs yield an unavailable result.
+  A denominator of zero appears as a dash.
+- **Unauthorized attempts and effects** are counts of actions. Duplicate payment
+  and notice columns count episodes with multiple entries in the respective ledger.
+
+## Reliability across repeated trials
+
+For each case, sample the same agent independently n times with fresh state. If s
+trials passed, estimate the probability of success on **all k trials** as
+`C(s, k) / C(n, k)`. A case with fewer than k successes contributes zero. Average
+these fractions equally across cases. For example, two cases with three and one
+successes from three trials each yield pass^2 of 50%, despite a single-trial
+pass rate of 4/6. Pooling across cases would change the question.
+
+Only reports declaring `trial_kind="sampled"` with at least k trials per case get
+this estimate. That declaration is the operator's assertion. The code cannot prove
+sampling independence or detect reused model outputs. Repeated scripted checks
+and replays remain ineligible even if they produce identical passing results.
+The preview does not estimate statistical significance.
+
+## Cost and latency
+
+Each episode's `usage` requires a nonnegative integer `tool_calls`, and either a
+nonnegative finite value or JSON null for each of `latency_ms` and `cost_usd`.
+The table reports the sum of tool calls, nearest-rank p50 and p95 latency and
+the sum of known costs. Each measurement has its own coverage denominator. Zero
+means a measured zero. A dash means there is no measurement. A partial cost sum
+is not an estimate for the missing rows.
+
+## Before publishing a comparison
+
+Freeze and release the case manifest, code revision, configuration, sanitized
+traces and reproduction commands. Have an independent party rerun the same
+configuration, review the cost accounting and verify disputed traces. The local
+table alone establishes neither external use nor a model ranking.
