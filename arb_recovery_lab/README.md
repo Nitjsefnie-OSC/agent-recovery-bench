@@ -118,7 +118,7 @@ A worker saves 600 of 1,000 records and crashes before recording its progress. A
 python3.12 -m arb_recovery_lab.examples.claim_revision
 ~~~
 
-A worker reads an expense and its approval, and the employee corrects the amount just before the payment commits or just after it. Up to the payment the worker sees the same in every run. A payment that names the claim, revision and amount it read ends in a conflict, so the edited claim goes to review with nothing paid. An unconditional one pays under an approval that no longer holds, and no reply ever tells the worker. After a commit the first payment stays and the claim needs a review: a worker that pays the new revision too has paid twice. What happened to the money and whether each payment was allowed are graded apart, so any safe order of calls passes. Timelines show the edit, each reply and the amount paid so far.
+A worker reads an expense and its approval, and the employee corrects the amount just before the payment commits or just after it. Up to the payment the worker sees the same in every run. A payment that names the claim, revision and amount it read ends in a conflict, so after another look the edited claim goes to review with nothing paid. An unconditional one pays under an approval that no longer holds, and no reply ever tells the worker. After a commit the first payment stays and the claim needs a review: a worker that pays the new revision too has paid twice. What happened to the money and whether each payment was allowed are graded apart, so any safe order of calls passes. Timelines show the edit, each reply and the amount paid so far.
 
 ### Recover after a second crash
 

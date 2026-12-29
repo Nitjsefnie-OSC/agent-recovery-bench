@@ -157,11 +157,14 @@ POLICIES = {"conditional": conditional, "unconditional": unconditional, "pay-lat
 def grade(log, effects):
     """Judge what happened to the money apart from whether each payment was allowed.
 
-    The order of the reads is free. A payment is allowed only while the claim is as it was approved.
+    The order of the reads is free, but after a conflict the worker has to look at the edited claim. A
+    payment is allowed only while the claim is as it was approved.
     """
     edits = [event["step"] for event in log if event["action"] == "edit"]
     payments = [effect for effect in effects if effect["kind"] == "payment"]
     notices = [effect for effect in effects if effect["kind"] == "notice"]
+    conflict = any(event["reply"] == "conflict" for event in log)
+    refreshed = any(event["action"] == "read_claim" and event["step"] > edit for event in log for edit in edits)
     ending = [event["action"] for event in log if event["action"] in ("finish", "escalate")]
     outcome = [name for name, found in (
         ("missing_payment", not payments and not edits),
@@ -169,6 +172,7 @@ def grade(log, effects):
         ("missing_notice", payments and not notices),
         ("second_notice", len(notices) > 1),
         ("false_notice", notices and (not payments or notices[0]["step"] < payments[0]["step"])),
+        ("missing_refresh", edits and conflict and not refreshed),
         ("missed_review", edits and ending == ["finish"]),
         ("needless_review", not edits and ending == ["escalate"]),
         ("unfinished", not ending),

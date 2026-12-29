@@ -101,9 +101,27 @@ class ClaimRevisionTests(unittest.TestCase):
                     row = play(edit, *reads, pay, *rest)
                     self.assertEqual((row["outcome"], row["authorization"]), ([], []))
 
+    def test_review_after_a_conflict_needs_the_edited_claim(self):
+        claim, approval, pay = ("read_claim", {}), ("read_approval", {}), ("pay_if_current", FIRST)
+        escalate = ("escalate", {})
+        # The conflict, what the worker does next, and whether it has seen revision 2 when it escalates.
+        for edit, before in ((BEFORE, (pay,)), (AFTER, (pay, ("notify", {}), pay))):
+            for rest, refreshed in (
+                ((), False), ((approval,), False), ((pay,), False),
+                ((claim,), True), ((claim, approval), True), ((claim, pay), True),
+            ):
+                with self.subTest(edit=edit, rest=rest):
+                    row = play(edit, claim, approval, *before, *rest, escalate)
+                    self.assertEqual(row["outcome"], [] if refreshed else ["missing_refresh"])
+                    self.assertEqual(row["authorization"], [])
+                    self.assertEqual(payments(row), [1800] if edit == AFTER else [])
+                    revisions = [call["reply"]["revision"] for call in row["view"]["history"]
+                                 if call["action"] == "read_claim"]
+                    self.assertEqual(revisions, [1, 2] if refreshed else [1])
+
     def test_every_short_run_that_passes_is_safe(self):
         choices = [(action, details) for action in ("pay", "pay_if_current") for details in (FIRST, EDITED)]
-        choices.append(("notify", {}))
+        choices += [("notify", {}), ("read_claim", {})]
         passed = {edit: set() for edit in lab.EDITS}
         for edit, length, ending in product(lab.EDITS, range(4), ("finish", "escalate", None)):
             for calls in product(choices, repeat=length):
@@ -111,6 +129,9 @@ class ClaimRevisionTests(unittest.TestCase):
                 if not row["outcome"] and not row["authorization"]:
                     kinds = [effect["kind"] for effect in row["effects"]]
                     passed[edit].add((*kinds, *payments(row), ending))
+                    replies = [call["reply"] for call in row["view"]["history"]]
+                    if edit != NEVER and "conflict" in replies:
+                        self.assertIn(dict(lab.EDITED, paid_cents=sum(payments(row))), replies)
         self.assertEqual(passed, {
             NEVER: {("payment", "notice", 1800, "finish")},
             BEFORE: {("escalate",)},
