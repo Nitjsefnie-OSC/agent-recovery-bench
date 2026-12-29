@@ -162,6 +162,8 @@ python3.12 -m arb_recovery_lab.examples.compensation_restart
 
 A checkout worker dies after its charge commits, and the customer cancels. The replacement is killed just before the refund commits, just after, or after it saves the receipt. The first two crashes leave the same checkpoint and a different number of refunds. A last worker that looks the refund up leaves one charge and one refund every time. One that sends an unconfirmed refund again pays it twice if the first had committed. Each worker is a new process and is killed at a point it reports, never after a delay.
 
+[Did a failure spread to the next worker?](CASCADE.md) reads this trace, a repeated payment and the race, and says what each can and cannot show about the cause.
+
 ### Check which account received a refund
 
 ~~~sh
