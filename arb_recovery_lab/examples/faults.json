@@ -1,0 +1,5 @@
+[
+  {"id":"slow-commit-and-change","prior":"absent","commit_after_waits":3,"request":"correct"},
+  {"id":"expired-and-stale","stale_reads":2,"retry_window":"expired"},
+  {"id":"reassigned-race","prior":"absent","other_worker":true,"route":"handoff"}
+]
