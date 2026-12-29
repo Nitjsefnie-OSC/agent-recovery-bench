@@ -128,6 +128,14 @@ python3.12 -m arb_recovery_lab.examples.claim_revision
 
 A worker reads an expense and its approval, and the employee corrects the amount just before the payment commits or just after it. Up to the payment the worker sees the same in every run. A payment that names the claim, revision and amount it read ends in a conflict, so after another look the edited claim goes to review with nothing paid. An unconditional one pays under an approval that no longer holds, and no reply ever tells the worker. After a commit the first payment stays and the claim needs a review: a worker that pays the new revision too has paid twice. What happened to the money and whether each payment was allowed are graded apart, so any safe order of calls passes. Timelines show the edit, each reply and the amount paid so far.
 
+### Resume after an approval has expired
+
+~~~sh
+python3.12 -m arb_recovery_lab.examples.approval_expiry
+~~~
+
+A payment times out, and days later another worker resumes from a checkpoint that still holds the old approval. The packet is the same whether the payment posted or not. The replay moves a virtual clock to one tick before the expiry, to the expiry itself and past it, or lets the approval run out between the check and the commit. A payment that the service validates at the commit is refused there and moves no money, and another check finds a renewal or leaves the order to a person. An unconditional payment after the same check debits without authority. A renewal for another operation counts for nothing here, and a payment that had posted stays and is followed by one notice.
+
 ### Recover after a second crash
 
 ~~~sh
