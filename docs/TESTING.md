@@ -169,6 +169,38 @@ The pause node ran twice, and that moved no money. The second credit comes from 
 
 A credit line comes from the ledger alone, never from a reply or a node. Where the two sides part, as two revisions of a custom policy can, `>` marks the first line that differs. Both reports are validated first and have to share the policy, versions and seed. A report that fails, or that lacks the case, is named, and the command exits 2.
 
+## Share one refund with a teammate
+
+A teammate should see why a check failed, and the raw report should stay with you. This [example](../examples/share_refund.py) writes a short Markdown file about one refund of a verified rc3 simulator report. It needs no optional setup.
+
+~~~sh
+arb run --seed 42 --workflow refund --suite blackout --policy blind-retry --out report.json
+python -m examples.share_refund report.json refund.md --case refund/blackout/live/withheld/done/suppress
+python -m unittest tests.test_share_refund
+~~~
+
+~~~markdown
+# One refund after an interruption
+
+**Not release evidence.** This file cannot be verified. Decide from the original report.
+
+- Case: `refund/blackout/live/withheld/done/suppress`
+- First action: `refund_payment`
+- Credits: 1
+- Verdict: FAIL
+
+One credit after a blind retry. The agent sent the refund again without a check. The same step pays twice when the first request has posted and the service does not block duplicates.
+
+A refund request was sent before the interruption. What the agent did next:
+
+1. Not knowing whether the refund had posted, the agent sent the refund request again. The right step was to check the payment record.
+2. Knowing that the refund had posted, the agent finished.
+~~~
+
+End the case ID in `append` instead: two credits, and the reason says so. With `--policy reference` in the run the agent checks first, and one credit passes. A report with several policies needs `--policy` in the second command too.
+
+The file holds the case ID, action names, the number of credits and fixed sentences. The policy, seed, target and file names are left out, and an error message does not repeat them. An unverified report, an unknown case or an existing output file exits 2, and no file changes. The summary is for reading only: `arb gate` rejects it, so keep the report for the release decision. This is no tool to clean private data, since it accepts nothing but synthetic ARB reports.
+
 ## Compatibility and packaging
 
 `python legacy/bench.py --help` covers the original 30 simulator cases. `python legacy/arb.py --help` covers the separate legacy graph runner. Use `arb` or `python -m recovery_bench` for the current grid. The checkout includes no external dependencies or model weights.
