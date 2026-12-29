@@ -25,6 +25,7 @@
 - [examples/trial_budget.py](examples/trial_budget.py) shows [how many trials of one case a reliability requirement needs at least](arb_recovery_lab/ANALYTICS.md#plan-the-trials-before-you-pay-for-them), before any model call ([#151](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/151)).
 - [business_risk.py](arb_recovery_lab/examples/business_risk.py) keeps [critical business effects in their own units](arb_recovery_lab/ANALYTICS.md#keep-critical-effects-apart-from-the-average) beside a better pass rate, and blocks on one violation or a missing count ([#147](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/147)).
 - [examples/share_refund.py](examples/share_refund.py) writes [a short summary of one verified refund](docs/TESTING.md#share-one-refund-with-a-teammate) for a teammate, with no raw traces ([#112](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/112)).
+- [examples/observe.py](examples/observe.py) reads [a small export of recovery events](docs/TESTING.md#read-recovery-events-without-prompts-or-customer-records) offline, refuses every field that could hold a prompt or a record, and leaves the effects unknown when an event is missing ([#138](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/138)).
 
 ## 1.0.0rc4 — 2026-12-28
 

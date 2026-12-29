@@ -113,6 +113,31 @@ blind-retry / append  decisions: refund_payment, finish
 
 Left of the bar is what the policy could see, and it is the same in both. In the spans it has the prefix `arb.agent.`, and what only the evaluator knows has `arb.evaluator.`. The list `arb.agent.decisions` also holds `finish`, which is no service call and has no span. Targets, arguments, instructions and operation keys are never exported. To send spans elsewhere, pass an exporter of your own to `export(rows, exporter)`. ARB’s grade still comes from the evidence, never from the spans.
 
+## Read recovery events without prompts or customer records
+
+The [event reader](../examples/observe.py) goes the other way. It opens one local JSON file in the format `arb-observe/1`, puts the events of each operation in order and says what is missing. It needs no OpenTelemetry package, calls nothing and gives no verdict.
+
+~~~sh
+python -m examples.observe
+python -m examples.observe events.json
+python -m unittest tests.test_observe
+~~~
+
+The first command reads the four `arb demo` traces. The object has `format`, `operations` (how many the export holds) and `events`. An event has exactly these fields:
+
+| Field | Allowed | From the span example |
+|---|---|---|
+| `build`, `operation` | `build-1`, `op-1`, up to 9999 | One alias for each `arb.policy` and for each `arb.episode` span |
+| `attempt` | `attempt-1`, up to 9999 | `arb.agent.step` plus 1. The end takes the next number |
+| `sequence` | 1 to 9999, once in an operation | The order: each call, its ledger record, and the end last |
+| `kind` | `refund_payment`, `inspect` | `arb.agent.action`, with `arb.agent.reply` as the outcome: `missing`, `absent` or `credited` |
+| | `ledger` | `arb.evaluator.effects_added`, with the outcome `added` or `not_added` |
+| | `finish`, `escalate` | The last of `arb.agent.decisions`, with the outcome `ended` |
+
+The coverage of an operation is `complete` only with every sequence number, one ledger record for each call and the end. Otherwise it is `unknown`, and so is the number of effects. A `credited` reply adds no effect: only a ledger record does. The coverage of the export is `unknown` too when it holds fewer or more operations than it states.
+
+Any other field, value or repeated key is refused, and the message repeats neither the content nor the path. Leave prompts, tool arguments, credentials, tenant IDs and exception text out before you export: the reader refuses them, but the file still holds them. An alias can be sensitive as well, since whoever keeps the list of aliases can undo it. Keep that list elsewhere, and delete the file when you are done. The reader makes no copy.
+
 ## Optional AgentProbe
 
 What if the status check times out too? [This suite](../examples/test_status_timeout.py) withholds the first refund reply, then uses [AgentProbe](https://github.com/chhayankjain/agentprobe-toolkit) to time out every status check. It needs Python 3.12 and runs offline after setup, with no API keys. The core checks do not run it.
