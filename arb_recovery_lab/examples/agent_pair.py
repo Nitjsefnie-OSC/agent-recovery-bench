@@ -1,4 +1,7 @@
-"""Create a starter adapter or run an agent in two fresh MCP sessions."""
+"""Create a starter adapter or run an agent through the cases of the selected suite.
+
+The retained pair uses two fresh MCP sessions. The 14 expiry cases run without MCP.
+"""
 
 import argparse
 import asyncio
@@ -230,7 +233,7 @@ async def run(args):
             json.dump(result, stream, indent=2, allow_nan=False)
             stream.write("\n")
 
-    # Reserve a fresh file. Even an interrupted operator leaves an incomplete pair.
+    # Reserve a fresh file. Even an interrupted operator leaves an incomplete result.
     save(args.out)
     with TemporaryDirectory(dir=args.out.parent) as directory:
         temp = Path(directory) / "result.json"
@@ -256,9 +259,9 @@ def configure(parser):
     group.add_argument("--agent", choices=SCRIPTS)
     group.add_argument("--adapter", type=Path, help="trusted Python file defining decide(view)")
     parser.add_argument("--suite", choices=CASES_OF, default="retained",
-                        help="the retained pair, or every case of approval_expiry for your adapter")
+                        help="retained: two cases over MCP (default). expiry: 14 cases without MCP, for --adapter")
     parser.add_argument("--build-id", help="build identifier, required for a run")
-    parser.add_argument("--out", type=Path, help="new pair result file, required for a run")
+    parser.add_argument("--out", type=Path, help="new result file for the selected suite, required for a run")
     parser.add_argument("--timeout", type=float, help="seconds per case (default 10)")
     parser.add_argument("--reverse", action="store_true", help="run the cases in reverse, the absent one first")
 
