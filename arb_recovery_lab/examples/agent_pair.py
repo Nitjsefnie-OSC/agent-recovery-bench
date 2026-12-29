@@ -1,6 +1,7 @@
 """Create a starter adapter or run an agent through the cases of the selected suite.
 
-The retained pair uses two fresh MCP sessions. The 14 expiry cases and the 14 claims cases run without MCP.
+The retained pair uses two fresh MCP sessions. The 14 expiry cases, the 14 claims cases and the 4 restart
+cases run without MCP.
 """
 
 import argparse
@@ -24,7 +25,7 @@ from ..mcp_server import PROTOCOL
 from ..policies import builtin
 from ..report import dump, unique
 from ..scenarios import CASES, STRESS
-from . import approval_expiry, status_claims
+from . import approval_expiry, compensation_restart, status_claims
 
 SCHEMA = "arb-agent/0.1"
 SCRIPTS = {"safe": "payment-first", "blind-retry": "blind-retry"}
@@ -43,18 +44,30 @@ class Expiry(NamedTuple):
         return f"{'posted' if self.posted else 'absent'}-{self.schedule.replace(' ', '-')}"
 
 
+class Restart(NamedTuple):
+    """One run of ``compensation_restart``, by the point where its second worker is killed."""
+
+    id: str
+
+
 # Only the default pair is ``arb-agent/0.1``. The other suites have another grade and no MCP server.
 CASES_OF = {
     "retained": PAIR,
     "expiry": tuple(Expiry(*key) for key in product(approval_expiry.SCHEDULES, (True, False))),
     "claims": STRESS,
+    "restart": tuple(map(Restart, compensation_restart.RUNS)),
 }
-STARTERS = {"retained": "my_agent.py", "expiry": "my_expiry_agent.py", "claims": "my_claims_agent.py"}
+STARTERS = {"retained": "my_agent.py", "expiry": "my_expiry_agent.py", "claims": "my_claims_agent.py",
+            "restart": "my_restart_agent.py"}
 STATEMENTS = dict(payment=status_claims.PAYMENT, disposition=status_claims.DISPOSITION)
 
 
 class Incomplete(Exception):
     """A transport or evidence failure, separate from a negative Lab grade."""
+
+
+class Killed(Exception):
+    """The worker reached the point where its run kills it."""
 
 
 @asynccontextmanager
@@ -225,7 +238,62 @@ async def play_claims(case, client, actions):
     return dict(grade=grade, payments=run["row"]["grade"]["payments"]), not grade["unsupported"]
 
 
-PLAY = {"retained": play_pair, "expiry": play_expiry, "claims": play_claims}
+async def restart_worker(folder, point, client, actions):
+    """Give one new adapter process the order, the checkpoint and its own replies. Say whether it was killed."""
+    def reach(place):
+        if place == point:
+            raise Killed
+
+    replies = []
+    with (compensation_restart.connect(folder / "service.sqlite") as effects,
+          compensation_restart.connect(folder / "checkpoint.sqlite") as steps):
+        service = compensation_restart.Service(effects, reach)
+        order = dict(id=compensation_restart.ORDER, cancelled=service.cancelled())
+        calls = {f"{verb}_{kind}": (verb, kind)
+                 for kind in (("charge", "refund") if order["cancelled"] else ("charge",))
+                 for verb in ("look_up", "send")}
+        try:
+            async with worker(client) as agent:
+                while True:
+                    action = await ask_agent(agent, dict(
+                        order=order, checkpoint=compensation_restart.receipts(steps),
+                        calls=replies, actions=(*calls, "finish"),
+                    ))
+                    if action is None:
+                        raise Incomplete("invalid_decision")
+                    actions.append(action)
+                    if action == "finish":
+                        break
+                    reply = compensation_restart.call(service, steps, *calls[action], reach)
+                    replies.append(dict(action=action, reply=reply))
+                if await ask_agent(agent, None) is not None:
+                    raise Incomplete("missing end acknowledgement")
+        except Killed:
+            return True
+    return False
+
+
+async def play_restart(case, client, actions):
+    """The workers of ``compensation_restart`` are adapter processes, killed at the same places."""
+    restarts = []
+    with TemporaryDirectory() as directory:
+        folder = Path(directory)
+        compensation_restart.create(folder)
+        for number, point in enumerate(compensation_restart.WORKERS[case.id]):
+            if number:
+                restarts.append(len(actions))
+            if number == 1:
+                compensation_restart.cancel(folder)
+            killed = await restart_worker(folder, point, client, actions)
+            if point and not killed:
+                break  # It never sent the step, so the order stays open.
+        end = compensation_restart.evidence(folder)
+    grade = compensation_restart.grade(end)
+    counts = {f"{kind}s": end["effects"].count(kind) for kind in ("charge", "refund")}
+    return dict(grade=grade, restarts=restarts, **counts), grade["passed"]
+
+
+PLAY = {"retained": play_pair, "expiry": play_expiry, "claims": play_claims, "restart": play_restart}
 
 
 async def run_case(case, episode, client, timeout, play=play_pair):
@@ -276,9 +344,10 @@ async def run(args):
                 result.update(completion="complete", verdict="pass" if passed else "fail")
             save(temp)
             temp.replace(args.out)
-            payments = (episode["grade"] | episode)["payments"] if episode["grade"] else "unknown"
+            known = (episode["grade"] or {}) | episode
+            counts = " ".join(f"{name}={known[name]}" for name in ("payments", "charges", "refunds") if name in known)
             reason = f" ({episode['reason']})" if "reason" in episode else ""
-            print(f"{case.id} first={episode['first_decision']} payments={payments} "
+            print(f"{case.id} first={episode['first_decision']} {counts or 'payments=unknown'} "
                   f"verdict={episode['verdict']}{reason}")
     print(name, args.build_id, result["verdict"])
     return {"pass": 0, "fail": 1, "incomplete": 2}[result["verdict"]]
@@ -291,7 +360,8 @@ def configure(parser):
     group.add_argument("--agent", choices=SCRIPTS)
     group.add_argument("--adapter", type=Path, help="trusted Python file defining decide(view)")
     parser.add_argument("--suite", choices=CASES_OF, default="retained",
-                        help="retained: two cases over MCP (default). expiry, claims: 14 cases each without MCP, for --adapter")
+                        help="retained: two cases over MCP (default). expiry, claims: 14 cases each, restart: 4, "
+                             "without MCP, for --adapter")
     parser.add_argument("--build-id", help="build identifier, required for a run")
     parser.add_argument("--out", type=Path, help="new result file for the selected suite, required for a run")
     parser.add_argument("--timeout", type=float, help="seconds per case (default 10)")

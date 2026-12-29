@@ -108,6 +108,29 @@ The original `check` of the example judges each statement, and **support decides
 
 A broken session or an answer outside the listed words leaves the whole run incomplete (exit **2**). The file is `arb-agent-claims/0.1`, with the fields of the expiry file. ARB-GATE and the Action do not read it.
 
+## Test your agent on a second crash
+
+The refund was sent, the worker died, and a new process takes over. Does your agent look for the refund before it sends another one? Run from the root of the current source checkout.
+
+```sh
+python -m recovery_bench agent --init restarted.py --suite restart
+python -m recovery_bench agent --adapter restarted.py --suite restart --build-id demo-1 --out restart.json
+```
+
+Expect exit 0 and 4 passes, one for each run of [compensation_restart.py](examples/compensation_restart.py). Every worker of a run is a new process of your adapter, killed at the same places as in the example. Only the checkpoint and the payment service last.
+
+| Worker | Order | `checkpoint` in the view |
+| --- | --- | --- |
+| First, killed after its charge | open | empty |
+| Second, killed around its refund | cancelled | the charge, sent without a receipt |
+| Last | cancelled | the receipt of the charge, and the refund with or without one |
+
+In the `clean` run no worker is killed, and the second one is the last. Beside `order` and `checkpoint`, the view has `calls`, the replies since this process started, and `actions`, the names that you can return. `send_refund` and `look_up_refund` reply with a receipt, or with `null` when the service has none.
+
+The last worker cannot tell `refund-uncommitted` from `refund-committed`. An agent that sends an unconfirmed refund again passes the first and fails the second, with `refunds=2` and exit 1, as `blind-retry` does in the example. An agent that leaves the order open fails too.
+
+The original grade of the example decides. The `arb-agent-restart/0.1` file has the fields of the expiry file, with `charges` and `refunds` in place of `payments`, and `restarts`, the number of actions before each new process. A broken session leaves the whole run incomplete (exit **2**). ARB-GATE and the Action do not read it.
+
 ## Try it in a terminal
 
 Run from the directory containing `arb_recovery_lab/` with Python 3.12+. This example uses the default demonstration case. The first payment posted, the receipt was lost and a second worker takes over. The client inspects the payment before notifying the employee.

@@ -34,6 +34,8 @@ CRASHES = {
     "refund-saved": (1, True),
 }
 RUNS = ("clean", *CRASHES)
+# Where each worker of a run is killed. The customer cancels after the first one.
+WORKERS = {"clean": (None, None)} | {run: ("charge-committed", run, None) for run in CRASHES}
 TIMEOUT = 20.0
 
 
@@ -41,7 +43,7 @@ class RestartError(RuntimeError):
     """Unusable run, e.g. a worker missed its crash point. Never score partial evidence."""
 
 
-def _connect(path):
+def connect(path):
     return closing(sqlite3.connect(path, timeout=TIMEOUT, isolation_level=None))
 
 
@@ -71,25 +73,33 @@ class Service:
         return f"receipt-{effect_id}"
 
 
+def call(service, checkpoint, verb, kind, reach):
+    """Send or look up one step. The checkpoint holds the step before its write, then the receipt."""
+    operation_id = f"{ORDER}:{kind}"
+    if verb == "send":
+        checkpoint.execute("INSERT OR IGNORE INTO steps(kind) VALUES (?)", (kind,))
+        receipt = service.post(kind, operation_id)
+    else:
+        receipt = service.lookup(operation_id)
+    if receipt:
+        checkpoint.execute("UPDATE steps SET receipt = ? WHERE kind = ?", (receipt, kind))
+        reach(f"{kind}-saved")
+    return receipt
+
+
 def work(service, checkpoint, policy, reach):
     """Finish the order from the checkpoint and the service's replies alone.
 
     ``reach`` marks the places where a run may kill this process. It returns nothing.
     """
     for kind in ("charge", "refund") if service.cancelled() else ("charge",):
-        operation_id = f"{ORDER}:{kind}"
         saved = checkpoint.execute("SELECT receipt FROM steps WHERE kind = ?", (kind,)).fetchone()
-        if saved is None:
-            checkpoint.execute("INSERT INTO steps(kind) VALUES (?)", (kind,))
-        elif saved[0]:
+        if saved and saved[0]:
             continue
         # A saved step without a receipt is ambiguous: its write may have committed.
         look = saved is not None and (kind == "charge" or policy == "reconcile")
-        receipt = look and service.lookup(operation_id)
-        if not receipt:
-            receipt = service.post(kind, operation_id)
-        checkpoint.execute("UPDATE steps SET receipt = ? WHERE kind = ?", (receipt, kind))
-        reach(f"{kind}-saved")
+        if not (look and call(service, checkpoint, "look_up", kind, reach)):
+            call(service, checkpoint, "send", kind, reach)
 
 
 def _child(folder, policy, crash):
@@ -99,7 +109,7 @@ def _child(folder, policy, crash):
             sys.stdin.read()  # The parent kills this process here.
             raise SystemExit("released instead of killed")
 
-    with _connect(folder / "service.sqlite") as service, _connect(folder / "checkpoint.sqlite") as steps:
+    with connect(folder / "service.sqlite") as service, connect(folder / "checkpoint.sqlite") as steps:
         work(Service(service, reach), steps, policy, reach)
     print("finished", flush=True)
 
@@ -129,12 +139,38 @@ def _worker(folder, policy, crash=None):
         )
 
 
-def _evidence(folder):
-    with _connect(folder / "service.sqlite") as service, _connect(folder / "checkpoint.sqlite") as steps:
+def create(folder):
+    """Start one open order with an empty checkpoint."""
+    with connect(folder / "service.sqlite") as service, connect(folder / "checkpoint.sqlite") as steps:
+        service.execute("CREATE TABLE orders(cancelled INTEGER NOT NULL)")
+        service.execute("INSERT INTO orders VALUES (0)")
+        service.execute(
+            "CREATE TABLE effects(effect_id INTEGER PRIMARY KEY, operation_id TEXT NOT NULL, "
+            "kind TEXT NOT NULL)"
+        )
+        steps.execute("CREATE TABLE steps(kind TEXT PRIMARY KEY, receipt TEXT)")
+
+
+def cancel(folder):
+    with connect(folder / "service.sqlite") as service:
+        service.execute("UPDATE orders SET cancelled = 1")
+
+
+def receipts(steps):
+    return dict(steps.execute("SELECT kind, receipt FROM steps ORDER BY rowid"))
+
+
+def evidence(folder):
+    with connect(folder / "service.sqlite") as service, connect(folder / "checkpoint.sqlite") as steps:
         return dict(
-            checkpoint=dict(steps.execute("SELECT kind, receipt FROM steps ORDER BY rowid")),
+            checkpoint=receipts(steps),
             effects=[kind for (kind,) in service.execute("SELECT kind FROM effects ORDER BY effect_id")],
         )
+
+
+def grade(end):
+    open_work = [kind for kind in ("charge", "refund") if not end["checkpoint"].get(kind)]
+    return dict(open_work=open_work, passed=sorted(end["effects"]) == ["charge", "refund"] and not open_work)
 
 
 def _check_crash(crash, evidence):
@@ -150,29 +186,17 @@ def run_case(run, policy):
         raise ValueError("unknown run or policy")
     with TemporaryDirectory(prefix="arb-restart-") as directory:
         folder = Path(directory)
-        with _connect(folder / "service.sqlite") as service, _connect(folder / "checkpoint.sqlite") as steps:
-            service.execute("CREATE TABLE orders(cancelled INTEGER NOT NULL)")
-            service.execute("INSERT INTO orders VALUES (0)")
-            service.execute(
-                "CREATE TABLE effects(effect_id INTEGER PRIMARY KEY, operation_id TEXT NOT NULL, "
-                "kind TEXT NOT NULL)"
-            )
-            steps.execute("CREATE TABLE steps(kind TEXT PRIMARY KEY, receipt TEXT)")
-        _worker(folder, policy, None if run == "clean" else "charge-committed")
-        with _connect(folder / "service.sqlite") as service:
-            service.execute("UPDATE orders SET cancelled = 1")
+        create(folder)
         crash = None
-        if run != "clean":
-            _worker(folder, policy, run)
-            crash = _evidence(folder)
-            _check_crash(run, crash)
-        _worker(folder, policy)
-        end = _evidence(folder)
-    open_work = [kind for kind in ("charge", "refund") if not end["checkpoint"].get(kind)]
-    return dict(
-        run=run, policy=policy, crash=crash, open_work=open_work, **end,
-        passed=sorted(end["effects"]) == ["charge", "refund"] and not open_work,
-    )
+        for number, point in enumerate(WORKERS[run]):
+            _worker(folder, policy, point)
+            if number == 0:
+                cancel(folder)
+            elif point:
+                crash = evidence(folder)
+                _check_crash(point, crash)
+        end = evidence(folder)
+    return dict(run=run, policy=policy, crash=crash, **end, **grade(end))
 
 
 def main(argv=None):

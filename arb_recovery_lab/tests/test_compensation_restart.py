@@ -92,7 +92,7 @@ class CompensationRestartTests(unittest.TestCase):
                     restart._check_crash("refund-committed", dict(checkpoint=checkpoint, effects=effects))
 
     def test_checkpoint_changed_after_the_crash_is_rejected(self):
-        original = restart._evidence
+        original = restart.evidence
         for run, kind, receipt in (
             ("refund-committed", "charge", None),
             ("refund-committed", "charge", "receipt-999"),
@@ -100,12 +100,12 @@ class CompensationRestartTests(unittest.TestCase):
             ("refund-saved", "refund", "receipt-999"),
         ):
             def change(folder):
-                with restart._connect(folder / "checkpoint.sqlite") as steps:
+                with restart.connect(folder / "checkpoint.sqlite") as steps:
                     steps.execute("UPDATE steps SET receipt = ? WHERE kind = ?", (receipt, kind))
                 return original(folder)
 
             with self.subTest(run=run, kind=kind, receipt=receipt):
-                with patch.object(restart, "_evidence", side_effect=change):
+                with patch.object(restart, "evidence", side_effect=change):
                     with self.assertRaisesRegex(restart.RestartError, f"a crash at {run}"):
                         restart.run_case(run, "reconcile")
 

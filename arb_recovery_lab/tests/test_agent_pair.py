@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from arb_recovery_lab import __version__
 from arb_recovery_lab.engine import Session, play
-from arb_recovery_lab.examples import agent_pair, approval_expiry, status_claims
+from arb_recovery_lab.examples import agent_pair, approval_expiry, compensation_restart, status_claims
 from arb_recovery_lab.mcp_server import PROTOCOL
 from arb_recovery_lab.scenarios import CASES, STRESS
 from recovery_bench import VERSIONS
@@ -430,8 +430,151 @@ class AgentPair(unittest.TestCase):
                     else:
                         self.assertEqual(episode["verdict"], "pass")
 
+    def restart(self, source, *args, status):
+        report = self.adapter(source, "--suite", "restart", *args, status=status)
+        self.assertEqual(report["schema"], "arb-agent-restart/0.1")
+        self.assertEqual([ep["case_id"] for ep in report["episodes"]], list(compensation_restart.RUNS))
+        return {ep["case_id"]: ep for ep in report["episodes"]}
+
+    def assert_original_restart(self, policy, episodes):
+        """Play the policy in the example itself, with its own worker processes and grade."""
+        for run in compensation_restart.RUNS:
+            with self.subTest(run=run, policy=policy):
+                row, episode = compensation_restart.run_case(run, policy), episodes[run]
+                self.assertEqual(episode["completion"], "complete")
+                self.assertEqual(episode["grade"], dict(open_work=row["open_work"], passed=row["passed"]))
+                self.assertEqual((episode["charges"], episode["refunds"]),
+                                 (row["effects"].count("charge"), row["effects"].count("refund")))
+                self.assertEqual(episode["verdict"], "pass" if row["passed"] else "fail")
+
+    def test_restart_blind_retry_refunds_twice_as_in_the_example(self):
+        episodes = self.restart("""
+            from arb_recovery_lab.examples.my_restart_agent import decide as look_first
+
+            def decide(view):
+                action = look_first(view)
+                return "send_refund" if action == "look_up_refund" else action
+        """, status=1)
+        self.assert_original_restart("blind-retry", episodes)
+        self.assertEqual([episodes[run]["refunds"] for run in compensation_restart.RUNS], [1, 1, 2, 1])
+        self.assertIn("refund-committed first=send_charge charges=1 refunds=2 verdict=fail", self.stdout)
+
+    def test_restart_starter_checks_first_and_recovers(self):
+        starter = self.root / "worker.py"
+        command = [sys.executable, "-B", "-m", "recovery_bench", "agent", "--suite", "restart"]
+        subprocess.run([*command, "--init", starter], check=True, capture_output=True, timeout=30)
+        report = self.run_pair("--suite", "restart", "--adapter", str(starter))
+        self.assertEqual((report["agent"], report["build_id"], report["model"]),
+                         ("worker", "build-1", "local-adapter"))
+        self.assertEqual(report["versions"], dict(arb=VERSIONS["implementation"], lab=__version__))
+        self.assertEqual((report["completion"], report["verdict"]), ("complete", "pass"))
+        episodes = {ep["case_id"]: ep for ep in report["episodes"]}
+        self.assert_original_restart("reconcile", episodes)
+        self.assertEqual(episodes["refund-uncommitted"]["actions"], [
+            "send_charge", "look_up_charge", "send_refund", "look_up_refund", "send_refund", "finish",
+        ])
+        self.assertEqual(episodes["refund-uncommitted"]["restarts"], [1, 3])
+
+    def test_restarted_worker_sees_only_what_was_saved(self):
+        # The global remembers every decision, as an agent with its memory in the process would.
+        log = self.root / "calls.jsonl"
+        episodes = self.restart(f"""
+            import json, os, sys
+            from arb_recovery_lab.examples.my_restart_agent import decide as look_first
+            memory = []
+
+            def decide(view):
+                with open({str(log)!r}, "a", encoding="utf-8") as stream:
+                    print(json.dumps([os.getpid(), len(memory), sys.argv, view]), file=stream)
+                memory.append(look_first(view))
+                return memory[-1]
+        """, status=0)
+        seen = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
+        starts, processes = {}, []
+        for run in compensation_restart.RUNS:
+            actions, restarts = episodes[run]["actions"], [0, *episodes[run]["restarts"]]
+            starts[run] = []
+            for number in range(len(actions)):
+                pid, memory, argv, view = seen.pop(0)
+                if number in restarts:
+                    processes.append(pid)
+                    starts[run].append(view)
+                    self.assertEqual((memory, view["calls"]), (0, []))
+                self.assertEqual(pid, processes[-1])
+                self.assertEqual(len(view["calls"]), memory)
+                self.assertEqual(argv[1:], ["--adapter", str(self.root / "trusted.py")])
+                for private in (*compensation_restart.CRASHES, self.output.name, "build-1", "effect", "passed"):
+                    self.assertNotIn(private, json.dumps([argv, view]))
+        self.assertEqual(seen, [])
+        self.assertEqual(len(set(processes)), 11)
+
+        def start(cancelled, checkpoint):
+            kinds = ("charge", "refund") if cancelled else ("charge",)
+            return dict(order=dict(id="ORD-42", cancelled=cancelled), checkpoint=checkpoint, calls=[],
+                        actions=[f"{verb}_{kind}" for kind in kinds for verb in ("look_up", "send")] + ["finish"])
+
+        first, second = start(False, {}), start(True, dict(charge=None))
+        lost = start(True, dict(charge="receipt-1", refund=None))
+        # One refund has been made in the second of these runs, and nothing tells the last worker.
+        self.assertEqual(starts["refund-uncommitted"], [first, second, lost])
+        self.assertEqual(starts["refund-committed"], [first, second, lost])
+        self.assertEqual(starts["refund-saved"],
+                         [first, second, start(True, dict(charge="receipt-1", refund="receipt-2"))])
+        self.assertEqual(starts["clean"], [first, start(True, dict(charge="receipt-1"))])
+
+    def test_restart_adapter_that_leaves_the_order_open_fails(self):
+        for body, restarts, open_work in [
+            ("return 'finish'", [1], ["charge", "refund"]),
+            ("return 'send_charge' if not view['checkpoint'] else 'finish'", [2], ["refund"]),
+        ]:
+            with self.subTest(body=body):
+                self.output.unlink(missing_ok=True)
+                episodes = self.restart(f"""
+                    def decide(view):
+                        {body}
+                """, status=1)
+                self.assertEqual(episodes["clean"]["restarts"], restarts)
+                self.assertEqual(episodes["clean"]["grade"], dict(open_work=open_work, passed=False))
+                self.assertEqual({ep["verdict"] for ep in episodes.values()}, {"fail"})
+
+    def test_one_broken_restart_session_blocks_the_pass(self):
+        # Only the last worker of this run starts with the receipt of a refund that it did not send.
+        broken = "refund-saved"
+        for reason, body in [
+            ("disconnect", "raise SystemExit(0)"),
+            ("crash", "raise RuntimeError"),
+            ("timeout", "import time; time.sleep(60)"),
+            ("invalid_decision", "return 'send_payment'"),
+            ("invalid_decision", "return ['finish']"),
+        ]:
+            with self.subTest(body=body):
+                self.output.unlink(missing_ok=True)
+                episodes = self.restart(f"""
+                    from arb_recovery_lab.examples.my_restart_agent import decide as look_first
+
+                    def decide(view):
+                        if view["checkpoint"].get("refund") and not view["calls"]:
+                            {body}
+                        return look_first(view)
+                """, "--timeout", "3", status=2)
+                self.assert_incomplete(json.loads(self.output.read_text(encoding="utf-8")))
+                for case_id, episode in episodes.items():
+                    if case_id == broken:
+                        self.assert_incomplete(episode)
+                        self.assertEqual(episode["reason"], reason)
+                        self.assertEqual(episode["actions"], ["send_charge", "look_up_charge", "send_refund"])
+                    else:
+                        self.assertEqual(episode["verdict"], "pass")
+
+    def test_restart_refuses_a_refund_before_the_cancellation(self):
+        episodes = self.restart("""
+            def decide(view):
+                return "send_refund"
+        """, status=2)
+        self.assertEqual({ep["reason"] for ep in episodes.values()}, {"invalid_decision"})
+
     def test_scripted_agents_stay_with_the_retained_pair(self):
-        for suite in ("expiry", "claims"):
+        for suite in ("expiry", "claims", "restart"):
             run = subprocess.run(
                 [sys.executable, "-B", "-m", "recovery_bench", "agent", "--agent", "safe", "--suite", suite,
                  "--build-id", "build-1", "--out", self.output],

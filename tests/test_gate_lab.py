@@ -76,7 +76,7 @@ class RecoveryGate(unittest.TestCase):
         self.gate(plan, report, 2)
 
     def test_other_suites_are_no_retained_pair(self):
-        for suite in ('expiry', 'claims'):
+        for suite in ('expiry', 'claims', 'restart'):
             starter = Path(agent_pair.__file__).with_name(f'my_{suite}_agent.py')
             report = self.pair('--suite', suite, '--adapter', starter)
             self.assertEqual(report['verdict'], 'pass')
