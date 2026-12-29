@@ -28,11 +28,16 @@ Both retries return `credited`. Counting successful tool calls misses the differ
 
 ## Roadmap
 
-- **Available now** · Run the 240 published cases. From source, explore handoffs and search for combinations of faults that break a policy.
-- **Next** · Test [user edits during recovery](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/19), [lost notification receipts](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/20) and [what an agent can truthfully tell a user](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/18).
-- **Exploring** · Compare frameworks on the same tasks and show [which cases fail intermittently](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/17). Public rankings would follow independent replication.
+| Stage | What you can test or help build |
+|---|---|
+| Available from source | [Safe rollback and cross-service checkout](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/README.md#rollback-and-checkout), [fault combinations](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/README.md#find-a-minimal-failure), [hotel inventory impact](https://github.com/ankitgoelcmu/agent-recovery-bench#count-the-room-nights-a-retry-consumed) and [reliability by case](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/ANALYTICS.md#inspect-one-case-at-a-time) |
+| P0 · Next | [Wrong-account refunds](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/32), [a second crash during recovery](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/33), [human edits](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/19), [partial batches](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/23) and [out-of-order events](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/24) |
+| P0 · Check the grader | [Accept alternative safe paths and catch hidden failures](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/35) |
+| P1 · Planned | [Synthetic incident replay](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/36), [expiring approvals](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/25), [business impact](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/26), [framework comparisons](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/27) and [adaptive fault search](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/28) |
+| Research | [Changing tool contracts and measuring normal run-to-run variation](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/README.md#research-priorities) |
+| P2 · Proposed | A public leaderboard after [submission checks](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/29) and independent replication |
 
-See the [proposed milestones](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/README.md#benchmark-roadmap) or [pick a contributor issue](https://github.com/ankitgoelcmu/agent-recovery-bench#pick-a-github-issue).
+[Track features by ID](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/41) · [Research and acceptance tests](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/README.md#research-priorities) · [Find a first issue](https://github.com/ankitgoelcmu/agent-recovery-bench/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22)
 
 ## Try the refund demo
 
@@ -73,12 +78,14 @@ A worker requests an $87.50 reimbursement. The receipt disappears before the emp
 
 [Open the Recovery Explorer](https://ankitgoelcmu.github.io/agent-recovery-bench/) and switch **Current approval** to **Revoked**. Then change **First payment** to **Did not post**. Compare what each policy does when a new payment is forbidden.
 
-The lab includes **16 matched cases and 14 stress cases**, scored separately from the published 240. The PyPI package contains the original benchmark. To run the lab, use Python 3.12+ from the root of the [current source checkout](https://github.com/ankitgoelcmu/agent-recovery-bench/tree/main).
+The lab has **16 matched reimbursement cases and 14 stress cases**, plus separate suites for **6 rollbacks and 15 checkouts**. Each suite has its own score. The PyPI package contains the original benchmark. To run the lab, use Python 3.12+ from the root of the [current source checkout](https://github.com/ankitgoelcmu/agent-recovery-bench/tree/main).
 
 ~~~sh
 python3.12 -m arb_recovery_lab run --suite all --policy payment-first --policy unguarded
 python3.12 -m arb_recovery_lab run --html compare.html
 python3.12 -m arb_recovery_lab.race --rounds 25
+python3.12 -m arb_recovery_lab.workflows run rollback --failures
+python3.12 -m arb_recovery_lab.workflows run checkout --failures
 ~~~
 
 Both strategies pass the 16 core cases you can explore in `compare.html`. In two stress cases, a competing worker pays between inspection and submission. A conditional write keeps the total at $87.50. The unguarded write brings it to $175.
@@ -218,15 +225,16 @@ The reference policy must meet your expected outcome. A deliberately faulty poli
 
 | Start here | Work you can own | What you need |
 |---|---|---|
-| 1 · First contribution | [#11 Count room nights](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/11) · [#12 Chinese quickstart](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/12) · [#4 Unposted refund](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/4) · [#5 Reorder records](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/5) | Run a local demo or read a short trace |
-| 2 · Make results portable | [#13 Node.js reader](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/13) · [#6 Access-approval fixture](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/6) | Understand decisions and ledger effects |
-| 3 · Help teams adopt ARB | [#9 Policy regressions](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/9) · [#10 OpenTelemetry](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/10) | Work with verified reports, CI or traces |
-| 4 · Extend recovery coverage | [#14 LangGraph restart](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/14) · [#7 Pending incidents](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/7) | Checkpointing or fault modeling |
-| 5 · Test the Recovery Lab | [#17 Per-case reliability](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/17) · [#18 Status claims](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/18) · [#19 Employee edits](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/19) · [#20 Lost notice](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/20) | Start with #17 for a first contribution, or model a second actor or service |
+| 1 · Add one JSON case | [#37 Expired protection](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/37) · [#38 Cancellation during settlement](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/38) | Copy a [community case](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/CONTRIBUTING.md) and check both policies |
+| 2 · Try a small Python change | [#39 Gallery file tests](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/39) · [#40 Trial selection error](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/40) · [#4 Unposted refund](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/4) · [#5 Reorder records](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/5) | Run a local demo or read a short trace |
+| 3 · Make results portable | [#13 Node.js reader](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/13) · [#6 Access-approval fixture](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/6) | Understand decisions and ledger effects |
+| 4 · Help teams adopt ARB | [#36 Incident replay](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/36) · [#10 OpenTelemetry](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/10) | Work with verified reports, CI or traces |
+| 5 · Extend recovery coverage | [#14 LangGraph restart](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/14) · [#7 Pending incidents](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/7) | Checkpointing or fault modeling |
+| 6 · Test the Recovery Lab | [#26 Payout exposure](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/26) · [#18 Status claims](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/18) · [#19 Employee edits](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/19) · [#20 Lost notice](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/20) | Start with #26 for a first contribution, or model a second actor or service |
 
 For the separate [service contract design discussion](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/3), coordinate with the existing contributor before changing grading semantics. Check the [open help-wanted queue](https://github.com/ankitgoelcmu/agent-recovery-bench/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) for current availability.
 
-A useful first comment includes the case you ran, what you expected and one surprising result. Use synthetic data only. For a pull request, include the smallest reproducer and the command a reviewer can run.
+Include the [feature ID](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/41) and issue number in your PR. A useful first comment includes the case you ran, what you expected and one surprising result. Use synthetic data only. For a pull request, include the smallest reproducer and the command a reviewer can run.
 
 ## Integrations
 
@@ -237,7 +245,7 @@ A useful first comment includes the case you ran, what you expected and one surp
 
 | Guide | What you’ll find |
 |---|---|
-| [Installation and testing](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/docs/TESTING.md) | Install dependencies, run the 113 original benchmark tests and replay a recorded run. |
+| [Installation and testing](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/docs/TESTING.md) | Install dependencies, run the benchmark tests and replay a recorded run. |
 | [Benchmark rules](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/docs/BENCHMARK_SPEC.md) | See what an agent can observe and when a recovery passes. |
 | [Scenarios](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/docs/SCENARIOS.md) | Explore the eight workflows and their failure conditions. |
 | [Metrics](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/docs/METRICS.md) | Understand how ARB counts retries, duplicate effects and masked failures. |
