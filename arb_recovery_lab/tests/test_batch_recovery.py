@@ -87,6 +87,24 @@ class BatchRecoveryTests(unittest.TestCase):
         self.assertEqual(row["violations"], ["wrong_amount"])
         self.assertEqual(row["first_incorrect"]["offset"], 0)
 
+    def test_grade_rejects_a_checkpoint_past_the_source(self):
+        for count in (4, 1000):
+            records = load.source(count)
+            with self.subTest(count=count):
+                self.assertEqual(load.grade(records, [], records, count)["violations"], [])
+                past = load.grade(records, [], records, count + 1)
+                self.assertEqual(past["violations"], ["checkpoint_past_commits"])
+
+    def test_grade_names_a_record_that_the_source_does_not_have(self):
+        records = load.source(4)
+        try:
+            row = load.grade(records, [], [*records, (7777, 1, 100)], 4)
+        except KeyError as error:
+            self.fail(f"no diagnostic for ID {error}")
+        self.assertEqual(row["violations"], ["unexpected_record", "wrong_total"])
+        self.assertEqual(row["unexpected"], [(7777, 1, 100)])
+        self.assertIsNone(row["first_incorrect"])
+
     def test_unknown_arguments(self):
         for arguments in (("unknown", "guarded"), (load.LARGE, "unknown"), ("part committed", "guarded", 10)):
             with self.subTest(arguments=arguments), self.assertRaises(ValueError):

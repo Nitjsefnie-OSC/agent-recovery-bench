@@ -129,24 +129,27 @@ def grade(records, fixed, rows, checkpoint):
     newest = {record[0]: record for record in records + fixed}
     known = set(records + fixed)
     found = {key: [] for key in newest}
+    unexpected = [row for row in rows if row[0] not in newest]
     for row in rows:
-        found[row[0]].append(row)
+        if row[0] in newest:
+            found[row[0]].append(row)
     wrong = [offset for offset, (key, _, _) in enumerate(records) if found[key] != [newest[key]]]
     missing = [offset for offset, (key, _, _) in enumerate(records) if not found[key]]
     violations = [name for name, broken in (
         ("missing_record", missing),
+        ("unexpected_record", unexpected),
         ("duplicate_record", any(len(copies) > 1 for copies in found.values())),
         ("lost_correction", any(record not in found[record[0]] for record in fixed)),
-        ("wrong_amount", any(row not in known for row in rows)),
+        ("wrong_amount", any(row not in known for copies in found.values() for row in copies)),
         ("wrong_total", sum(row[2] for row in rows) != sum(record[2] for record in newest.values())),
-        ("checkpoint_past_commits", missing and checkpoint > missing[0]),
+        ("checkpoint_past_commits", checkpoint > (missing[0] if missing else len(records))),
         ("unfinished", checkpoint < len(records)),
     ) if broken]
     first = None
     if wrong:
         key = records[wrong[0]][0]
         first = dict(offset=wrong[0], id=key, found=found[key], expected=newest[key])
-    return dict(violations=violations, first_incorrect=first)
+    return dict(violations=violations, first_incorrect=first, unexpected=unexpected)
 
 
 def run_case(case, policy, die_after=None):
