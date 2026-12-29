@@ -93,6 +93,35 @@ combinations share trials. The calculation takes your word that the trials are i
 The number assumes that every trial passes. An agent that passes 95% of the time gets
 through 73 trials without a failure about 2% of the time, so a real study needs more.
 
+### Say how far the repeats can be trusted
+
+The example [repeat_reliability.py](examples/repeat_reliability.py) reads synthetic trial
+records and shows what they support, for one build and for two:
+
+~~~sh
+python3.12 -m arb_recovery_lab.examples.repeat_reliability
+~~~
+
+| Answer | Method | What it assumes |
+|---|---|---|
+| Single-run pass rate of one case | Two-sided [Wilson interval](https://www.itl.nist.gov/div898/handbook/prc/section2/prc241.htm) | Independent trials with fresh state and fixed conditions |
+| pass^k of a case, and its mean over cases with equal weight | `C(s, k) / C(n, k)`, no interval | The same. Its combinations share trials, so they are not independent observations |
+| Candidate minus baseline, single-run pass rate on the same cases | [Hoeffding's inequality](https://doi.org/10.1080/01621459.1963.10500830) | Every trial of both builds is independent. The cases are a fixed list |
+
+Five passes out of five give an interval from 0.566 to 1, so they do not show that a case
+passes 95% of the time. Three passes out of four give pass^2 of 1/2.
+
+The sampling unit of a comparison is one trial, and the result speaks about the listed
+cases only, not about cases that nobody wrote. The interval holds for few trials and for
+cases that always pass. For that it is wide: with C cases and n trials of each per build,
+its half width at 0.95 is `sqrt(3.69 / (C * n))`, or 0.21 for 16 cases and 5 trials.
+An interval that contains zero is `insufficient` evidence. That is no sign that two
+builds are equal.
+
+Scripted trials, a missing trial or a case that only one build has leave the estimate out
+and give the reason. A trial ID that occurs twice is refused. The example sets no
+threshold and decides nothing about a release.
+
 ## Cost and latency
 
 Each episode's `usage` requires a nonnegative integer `tool_calls`, and either a
