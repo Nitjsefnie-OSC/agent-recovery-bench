@@ -104,6 +104,14 @@ python3.12 -m arb_recovery_lab.race --rounds 25 --out race.json
 
 The scenario runner inserts C after the first confirmed absence read when configured. The independent race probe starts two threads with separate SQLite connections, waits until both have read absence, then releases them. Compare an unrestricted insert with a unique operation ID enforced at write time. Expect duplicates in every forced naive round and none with the unique constraint. Winning order can vary. This measures the consequence of one forced interleaving, not its frequency.
 
+### Ship an order from repeated webhooks
+
+~~~sh
+python3.12 -m arb_recovery_lab.examples.webhook_recovery
+~~~
+
+A checkout worker ships an order when its paid event arrives. The same event can come twice, two event IDs can report one payment, and a paid event can come after the order was cancelled. The worker can also die after it shipped and before it recorded the event. The next worker then gets the same view as the first one had, so a worker that skips recorded event IDs ships again. It also ships a cancelled order. If the order service compares the order, its version and its status and ships in one step, a paid order ships once and a cancelled one never. The replay shows each delivery, the calls it led to and the number of parcels.
+
 ### Resume a partial batch
 
 ~~~sh
