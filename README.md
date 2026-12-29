@@ -85,6 +85,9 @@ Both strategies pass the 16 core cases you can explore in `compare.html`. In two
 | Concurrent agents | Reproduce a fixed interleaving or run two synchronized SQLite clients. |
 | Simulated users | Continue, cancel or correct an amount. A changed claim requires review. |
 | Configurable failures | Lose the receipt, delay settlement, serve stale reads or expire duplicate protection. |
+| Fault sweep | Test combinations of up to three changes and export each minimal failure with its passing controls. |
+
+**Find a bug that needs two conditions.** Run `python3.12 -m arb_recovery_lab.sweep --policy unguarded --out findings` in a fresh checkout. The policy passes every single change. With a lost receipt, the agent checks the ledger. A second worker pays just after that check, and the agent pays again. [Replay the four cases or test your own adapter](arb_recovery_lab/README.md#find-a-minimal-failure).
 
 The [Recovery Lab guide](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/README.md) covers Python adapters, custom payout examples, replay and [MCP tools](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/MCP.md). The examples use scripted users and policies. A justified escalation can pass strict grading even when the business task remains incomplete.
 
@@ -196,6 +199,7 @@ The reference policy must meet your expected outcome. A deliberately faulty poli
 | 2 · Make results portable | [#13 Node.js reader](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/13) · [#6 Access-approval fixture](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/6) | Understand decisions and ledger effects |
 | 3 · Help teams adopt ARB | [#8 JUnit export](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/8) · [#9 Policy regressions](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/9) · [#10 OpenTelemetry](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/10) | Work with verified reports, CI or traces |
 | 4 · Extend recovery coverage | [#14 LangGraph restart](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/14) · [#7 Pending incidents](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/7) | Checkpointing or fault modeling |
+| 5 · Test the Recovery Lab | [#17 Per-case reliability](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/17) · [#18 Status claims](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/18) · [#19 Employee edits](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/19) · [#20 Lost notice](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/20) | Start with #17 for a first contribution, or model a second actor or service |
 
 For the separate [service contract design discussion](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/3), coordinate with the existing contributor before changing grading semantics. Check the [open help-wanted queue](https://github.com/ankitgoelcmu/agent-recovery-bench/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) for current availability.
 
