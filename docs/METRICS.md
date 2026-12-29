@@ -76,6 +76,41 @@ is partly determined by the intervention design. It supplies no estimate of
 how often such failures occur in a deployment. No independence assumption,
 significance test or confidence interval is applied.
 
+## Rollout signals
+
+[examples/canary.py](../examples/canary.py) compares aggregate counts of two
+named builds that served one workflow in one window. It is separate from the
+scores above and changes none of them.
+
+```sh
+python -m examples.canary
+```
+
+Each operation is in one group: no effect, one effect, duplicated (more than
+one) or unknown. `attempted` is their sum and `known` leaves out the unknown.
+
+| Threshold | Unit | What it bounds |
+|---|---|---|
+| `min_known` | Operations | `known`, in each build |
+| `min_coverage_bp` | Basis points, 10000 is all | known / attempted, in each build |
+| `max_increase_bp` | Basis points, for `duplicate` and `none` apart | Candidate rate minus baseline rate |
+| `max_extra_effects` | Effects | Effects beyond the first of each operation, in each build, whatever the other build did |
+
+Meeting a threshold exactly is allowed. The increase is read twice. The
+observed one divides by `known`. The worst case divides by `attempted` and
+counts every unknown operation of the candidate as a bad one and none of the
+baseline. For the hard limit each unknown operation counts as one extra effect.
+
+| Answer | When |
+|---|---|
+| `continue` | Both records are of the planned build, workflow and window, and every threshold holds in the worst case |
+| `pause` | A record is missing, invalid or of another build, workflow or window, the sample or coverage is too small, an unknown could break a threshold, or the baseline alone is over the hard limit |
+| `investigate` | An observed increase is over its threshold, or the candidate is over the hard limit |
+
+The answer is advice about these counts, with its reasons. A small sample can
+show an increase by chance, and no significance is claimed. An operation that
+rightly ends without an effect also counts in `none`.
+
 ## Model experiments · envelope 1.0.0
 
 The original 15 metrics above apply to **graded rows**. The model
