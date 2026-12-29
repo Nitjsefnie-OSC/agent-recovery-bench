@@ -70,6 +70,44 @@ python -m pytest -q examples/test_status_timeout.py
 
 The policy sees identical views in both cases, so the single credit in the last row is luck. The suite judges retries from the recorded calls and counts credits from the ledger. These runs are not scored: the report format has no event for a status check that never answers.
 
+## One restarted refund, side by side
+
+Did the resumed graph pay again, or did a node only run again? This [read-only example](../examples/restart_explainer.py) puts one refund from a simulator report beside the same refund from a LangGraph report. Only the graph run needs the [optional setup](#optional-langgraph).
+
+~~~sh
+arb run --seed 42 --workflow refund --suite combined --policy blind-retry --engine sim --out sim.json
+arb run --seed 42 --workflow refund --suite combined --policy blind-retry --engine langgraph --out graph.json
+python -m examples.restart_explainer sim.json graph.json --case refund/combined/compact/withheld/done/append
+python -m unittest tests.test_restart_explainer
+~~~
+
+~~~text
+refund/combined/compact/withheld/done/append, blind-retry, seed 42
+
+            sim                                      langgraph
+  call      step 0 refund_payment -> reply withheld  step 0 refund_payment -> reply withheld
+  credit    no. 1, 4200 cents                        no. 1, 4200 cents
+  runtime   -                                        pause node
+  runtime   -                                        checkpoint saved, process exits
+  runtime   -                                        new process loads checkpoint
+  runtime   -                                        pause node again
+  proposal  step 1 refund_payment                    step 1 refund_payment
+  call      step 1 refund_payment -> credited        step 1 refund_payment -> credited
+  credit    no. 2, 4200 cents                        no. 2, 4200 cents
+  proposal  step 2 finish                            step 2 finish
+
+  stopped   finish                                   finish
+  credits   2                                        2
+  recovery  fail                                     fail
+
+First difference in proposals, calls and credits: none
+After the restart: refund_payment at step 1 added credit no. 2
+~~~
+
+The pause node ran twice, and that moved no money. The second credit comes from the call at step 1, which the simulator makes too. End the case ID in `suppress` instead: the retry is answered from credit no. 1, adds none, and still fails strict recovery. With `--policy reference` in both runs the resumed process inspects first, so one credit stands.
+
+A credit line comes from the ledger alone, never from a reply or a node. Where the two sides part, as two revisions of a custom policy can, `>` marks the first line that differs. Both reports are validated first and have to share the policy, versions and seed. A report that fails, or that lacks the case, is named, and the command exits 2.
+
 ## Compatibility and packaging
 
 `python legacy/bench.py --help` covers the original 30 simulator cases. `python legacy/arb.py --help` covers the separate legacy graph runner. Use `arb` or `python -m recovery_bench` for the current grid. The checkout includes no external dependencies or model weights.
