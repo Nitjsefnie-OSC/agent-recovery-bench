@@ -4,6 +4,7 @@ import hashlib
 import io
 from itertools import permutations, product
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -39,7 +40,7 @@ def gaps(number, report):
         'a later attempt': [one(number, report, attempt=2)],
         'another revision': [one(number, report, revision='v1')],
         'a run ID seen before': [one(number, report, run_id='run-1')],
-        'a report that is missing, damaged or of another suite': [one(number, None)],
+        'a report that is missing, reused, damaged or of another suite': [one(number, None)],
     }
 
 
@@ -162,6 +163,33 @@ class MonitorFileTests(unittest.TestCase):
         self.assertNotIn('private-marker', out)
         self.assertIn('Result: regressed.', self.call(self.data)[1])
         self.assertEqual({path.name for path in self.folder.iterdir()}, {'baseline.json', 'one.json', 'monitor.json'})
+
+    def result(self, *reports):
+        """What the file says of one run for each of these report files, listed in the opposite order."""
+        self.data['schedule'] = [{'start': n * 10, 'end': n * 10 + 10, 'revision': f'v{n}'}
+                                 for n in range(1, len(reports) + 1)]
+        self.data['runs'] = [one(n, name) for n, name in enumerate(reports, 1)][::-1]
+        return json.loads(self.call(self.data, '--json')[1])
+
+    def test_a_reused_report_file_repairs_nothing(self):
+        (self.folder / 'pass.json').write_text(json.dumps(GOOD))
+        os.link(self.folder / 'baseline.json', self.folder / 'hard-link.json')
+        names = ['baseline.json', './baseline.json', 'hard-link.json']
+        with contextlib.suppress(OSError):  # Windows can refuse a symbolic link.
+            (self.folder / 'link.json').symlink_to('baseline.json')
+            names.append('link.json')
+        for reports in [('one.json', name) for name in names] + [('pass.json', 'one.json', './pass.json')]:
+            with self.subTest(reports=reports):
+                found = self.result(*reports)
+                self.assertEqual((found['result'], found['open_regressions']), ('regressed', FAILED))
+                self.assertEqual(found['windows'][-1]['gaps'],
+                                 ['a report that is missing, reused, damaged or of another suite'])
+                self.assertEqual([row['gaps'] for row in found['windows'][:-1]], [[]] * (len(reports) - 1))
+
+    def test_a_new_file_with_the_content_of_the_baseline_is_a_repair(self):
+        (self.folder / 'two.json').write_bytes((self.folder / 'baseline.json').read_bytes())
+        found = self.result('one.json', 'two.json')
+        self.assertEqual((found['result'], found['open_regressions']), ('repaired', []))
 
     def test_another_baseline_than_the_approved_one_is_refused(self):
         (self.folder / 'baseline.json').write_text(json.dumps(BAD))

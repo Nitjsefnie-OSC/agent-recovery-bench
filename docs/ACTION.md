@@ -194,7 +194,7 @@ The first command shows an unchanged, a regressed and a repaired history of the 
 - **`runs`** is what happened. Take the run ID, the attempt, the revision and the start from the job. A simulator report holds none of them, so a wrong entry here cannot be detected.
 - **`baseline`** is pinned by the hash of its file. `accepted_failures` names every case that fails in it, or the file is refused. To approve another baseline, change this entry in a review.
 
-A window counts only with exactly one run, the first attempt, of the expected revision, on the cases, seed and versions of the baseline. Everything else is a gap: no run, a second run or attempt, another revision, a run ID seen before, or a report that is damaged or of another suite.
+A window counts only with exactly one run, the first attempt, of the expected revision, on the cases, seed and versions of the baseline. Everything else is a gap: no run, a second run or attempt, another revision, a run ID seen before, or a report that is damaged, of another suite, or in the same file as the baseline or an earlier run. A new file with the same content counts.
 
 | Result | Meaning |
 |---|---|

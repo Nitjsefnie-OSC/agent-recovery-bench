@@ -62,10 +62,14 @@ def check(plan, runs):
                 'a run needs an attempt from 1 and a start')
 
 
+def in_order(runs):
+    return sorted(runs, key=lambda item: (item['started'], item['run_id'], item['attempt']))
+
+
 def monitor(plan, baseline, runs):
     """The state after each window of the schedule, or raise ValueError for an unusable plan.
 
-    The `report` of a run is the decoded report, or None when it could not be read.
+    The `report` of a run is the decoded report, or None when it is no evidence of its own.
     """
     check(plan, runs)
     try:
@@ -77,7 +81,7 @@ def monitor(plan, baseline, runs):
     require(len(set(accepted)) == len(accepted) and set(accepted) == failing,
             'accepted_failures must name exactly the cases that fail in the baseline')
 
-    ordered = sorted(runs, key=lambda item: (item['started'], item['run_id'], item['attempt']))
+    ordered = in_order(runs)
     ids = [item['run_id'] for item in ordered]
     windows, changes, regressed, skipped = [], [], set(), 0
     last = {'window': None, 'revision': plan['revision']}
@@ -99,7 +103,7 @@ def monitor(plan, baseline, runs):
             try:
                 seen.append(failures(baseline, item['report']))
             except DAMAGED:
-                gaps.append('a report that is missing, damaged or of another suite')
+                gaps.append('a report that is missing, reused, damaged or of another suite')
         row = {'window': number, **planned, 'runs': [ordered[place]['run_id'] for place in places],
                'gaps': list(dict.fromkeys(gaps)), 'regressed': [], 'repaired': [], 'failed_in_gap': []}
         windows.append(row)
@@ -158,6 +162,12 @@ def render(found):
     return '\n'.join(lines)
 
 
+def identity(path):
+    """The file itself, under whatever name or link it is reached."""
+    status = path.stat()
+    return status.st_dev, status.st_ino
+
+
 def load(path):
     """The plan, the pinned baseline and the runs of one file. Report names are relative to it."""
     folder, data = Path(path).parent, decode(Path(path).read_text(encoding='utf8'))
@@ -172,15 +182,21 @@ def load(path):
     check(plan, data['runs'])
     require(isinstance(pinned['report'], str), 'the baseline needs a report file')
     raw = (folder / pinned['report']).read_bytes()
+    used = {identity(folder / pinned['report'])}
     require(sha256(raw).hexdigest() == pinned['sha256'], 'the baseline report is not the approved one')
 
     def report(name):
         try:
+            # Another file with the same content is a new result, since the checks are deterministic.
+            file = identity(folder / name)
+            if file in used:
+                return None
+            used.add(file)
             return decode((folder / name).read_text(encoding='utf8'))
         except (OSError, *DAMAGED):
             return None
 
-    return plan, decode(raw), [dict(item, report=report(item['report'])) for item in data['runs']]
+    return plan, decode(raw), [dict(item, report=report(item['report'])) for item in in_order(data['runs'])]
 
 
 def examples():
