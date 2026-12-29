@@ -1,0 +1,19 @@
+{
+  "title": "A transfer settles after three waits",
+  "backstory": "A worker resumes a claim after a timeout. The original transfer is still pending. Once it posts, the employee needs a confirmation.",
+  "scenario": {
+    "prior": "absent",
+    "route": "same",
+    "commit_after_waits": 3
+  },
+  "expected": {
+    "payments": 1,
+    "notifications": 1,
+    "stop": "finish",
+    "completed": true
+  },
+  "negative": {
+    "policy": "skip-notify",
+    "violation": "missing_notification"
+  }
+}
