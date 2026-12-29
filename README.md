@@ -87,7 +87,7 @@ Both strategies pass the 16 core cases you can explore in `compare.html`. In two
 | Configurable failures | Lose the receipt, delay settlement, serve stale reads or expire duplicate protection. |
 | Fault sweep | Test combinations of up to three changes and export each minimal failure with its passing controls. |
 
-**Find a bug that needs two conditions.** Run `python3.12 -m arb_recovery_lab.sweep --policy unguarded --out findings` in a fresh checkout. The policy passes every single change. With a lost receipt, the agent checks the ledger. A second worker pays just after that check, and the agent pays again. [Replay the four cases or test your own adapter](arb_recovery_lab/README.md#find-a-minimal-failure).
+**Find a bug that needs two conditions.** Run `python3.12 -m arb_recovery_lab.sweep --policy unguarded --out findings` in a fresh checkout. The policy passes every single change. With a lost receipt, the agent checks the ledger. A second worker pays just after that check, and the agent pays again. [Replay the four cases or test your own adapter](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/README.md#find-a-minimal-failure).
 
 The [Recovery Lab guide](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/README.md) covers Python adapters, custom payout examples, replay and [MCP tools](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/main/arb_recovery_lab/MCP.md). The examples use scripted users and policies. A justified escalation can pass strict grading even when the business task remains incomplete.
 
@@ -204,6 +204,21 @@ The reference policy must meet your expected outcome. A deliberately faulty poli
 For the separate [service contract design discussion](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/3), coordinate with the existing contributor before changing grading semantics. Check the [open help-wanted queue](https://github.com/ankitgoelcmu/agent-recovery-bench/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) for current availability.
 
 A useful first comment includes the case you ran, what you expected and one surprising result. Use synthetic data only. For a pull request, include the smallest reproducer and the command a reviewer can run.
+
+### Benchmark roadmap
+
+[Sierra’s τ-bench](https://arxiv.org/abs/2406.12045) checks outcomes and reliability across repeated runs. [τ²-bench](https://arxiv.org/abs/2506.07982) lets a simulated user act on shared state. ARB applies these ideas to a specific question. When an agent loses the reply to a consequential action, can it recover without repeating the effect, exceeding its authority or misleading the user?
+
+The following are proposed milestones. Each needs reproducible evidence before it counts as complete.
+
+| Milestone | Evidence to publish |
+|---|---|
+| 1 · Recovery during a user action | Matched runs with and without an employee edit during recovery. Show the same initial observations, the first visible difference and the final ledger. Accept two safe action orders and catch a stale write. |
+| 2 · Recovery across services | Interrupt both payment and notification. Show a grader catching a duplicate, a missed notice and an unsupported claim independently. Include a case where escalation is correct. |
+| 3 · Framework comparisons | Run the same versioned cases through two agent frameworks with equivalent tool access and budgets. Reproduce the scripted controls first. Publish sanitized traces, runner versions, model settings, cost coverage and missing trials. |
+| 4 · Independent replication | Have two unaffiliated teams rerun a frozen suite from a clean checkout. Publish commands, manifests, per-case results and discrepancies. Separate deterministic replay from fresh model trials. |
+
+For model comparisons, predeclare the trial count and k, reserve unseen cases and report per-case pass^k alongside duplicate effects, unauthorized attempts and correct escalations. Share [reproduction findings](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/new?template=reproduction.md) before proposing a public ranking.
 
 ## Shared refund check with Bluefold
 
