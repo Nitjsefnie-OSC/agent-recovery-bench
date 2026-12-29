@@ -1,0 +1,57 @@
+name: OSC distribution check
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        required: true
+        type: string
+      red_ref:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  dist:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: with the change, ref: "${{ inputs.target_ref }}"}
+          - {name: only the check, ref: "${{ inputs.red_ref }}"}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          echo "checked-out SHA: $(git rev-parse HEAD)"
+          python -m pip install -q uv
+      - name: The documented command
+        run: |
+          uv run --no-project --python 3.12 --with uv_build==0.11.33 scripts/check_dist.py
+          test -z "$(git status --porcelain --ignored)"
+      - name: The commands of the issue
+        if: ${{ !cancelled() }}
+        run: |
+          python -m venv "$RUNNER_TEMP/b" && . "$RUNNER_TEMP/b/bin/activate" && pip install -q uv_build==0.11.33
+          set -eu
+          out=$(mktemp -d)
+          python -B -m unittest tests.test_demo.Compatibility.test_pypi_description_links
+          python -c 'import sys, uv_build as b; b.build_sdist(sys.argv[1]); b.build_wheel(sys.argv[1])' "$out"
+          tar -tzf "$out"/*.tar.gz | grep arb_recovery_lab || echo "no Lab file in the archive"
+          tar -xzf "$out"/*.tar.gz -C "$out"
+          (cd "$out" && python -m venv smoke && smoke/bin/python -m pip install --no-deps --no-index ./*.whl && smoke/bin/arb demo --json > demo.json)
+          (cd "$out"/agent_recovery_bench-*/ && python -m unittest tests.test_demo.Compatibility.test_pypi_description_links)
+          (cd "$out"/agent_recovery_bench-*/ && python scripts/check.py 2>&1 | tail -4)
+      - name: A module of the Lab in the wheel is refused
+        if: ${{ !cancelled() && matrix.name == 'with the change' }}
+        run: |
+          sed -i 's/^module-name = .*/module-name = ["recovery_bench", "arb_recovery_lab"]/' pyproject.toml
+          if uv run --no-project --python 3.12 --with uv_build==0.11.33 scripts/check_dist.py > out.txt 2>&1; then cat out.txt; exit 1; fi
+          cat out.txt; grep -q 'Unexpected files in the wheel' out.txt
