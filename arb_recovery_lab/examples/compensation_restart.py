@@ -139,12 +139,8 @@ def _evidence(folder):
 
 def _check_crash(crash, evidence):
     refunds, saved = CRASHES[crash]
-    checkpoint = evidence["checkpoint"]
-    if (
-        evidence["effects"] != ["charge"] + ["refund"] * refunds
-        or list(checkpoint) != ["charge", "refund"]
-        or bool(checkpoint["refund"]) != saved
-    ):
+    checkpoint = {"charge": "receipt-1", "refund": "receipt-2" if saved else None}
+    if evidence["effects"] != ["charge"] + ["refund"] * refunds or evidence["checkpoint"] != checkpoint:
         raise RestartError(f"durable state does not match a crash at {crash}: {evidence}")
 
 
