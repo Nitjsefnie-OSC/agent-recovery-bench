@@ -118,12 +118,31 @@ class ConsumerBuild(unittest.TestCase):
             (self.app / name).rename(hidden)
             self.build(2)
             hidden.rename(self.app / name)
-        self.build(2, arb=self.app)  # no ARB there
-        self.build(2, arb=self.app / 'missing')
         self.edit('refunds.py', SAFE, 'raise SystemExit(0)')
         self.assertIn('agent run stopped with exit 2', self.build(2).stderr)
         (self.app / 'release_plan.json').write_text('{', encoding='utf8')
         self.build(2)
+
+    def test_only_the_selected_checkout_runs(self):
+        empty = self.app.parent / 'empty'
+        empty.mkdir()
+        half = self.app.parent / 'half'
+        shutil.copytree(ROOT / 'recovery_bench', half / 'recovery_bench',
+                        ignore=shutil.ignore_patterns('__pycache__'))
+        elsewhere = dict(PYTHONPATH=str(ROOT))
+        for env in (job(PYTHONPATH=''), job(**elsewhere), job(**elsewhere, PYTHONSAFEPATH='1')):
+            for arb in (empty, half, self.app.parent / 'missing'):
+                with self.subTest(arb=arb.name, path=env['PYTHONPATH'], safe='PYTHONSAFEPATH' in env):
+                    run = self.build(2, env, arb)
+                    self.assertIn('--arb has no', run.stderr)
+                    self.assertEqual(run.stdout, '')  # nothing started
+
+        # Another copy on the path, one that would fail, never comes before the checkout.
+        other = self.app.parent / 'other' / 'recovery_bench'
+        other.mkdir(parents=True)
+        (other / '__init__.py').write_text('raise SystemExit(3)\n', encoding='utf8')
+        for safe in ({}, dict(PYTHONSAFEPATH='1')):
+            self.build(0, job(PYTHONPATH=str(other.parent), **safe))
 
     def test_missing_or_malformed_identity_is_invalid(self):
         for name, value in (('GITHUB_SHA', ''), ('GITHUB_SHA', 'main'), ('GITHUB_RUN_ID', ''),

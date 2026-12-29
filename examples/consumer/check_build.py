@@ -18,6 +18,8 @@ PLAN = APP / 'release_plan.json'
 IDENTITY = dict(GITHUB_SHA='[0-9a-f]{40}|[0-9a-f]{64}', GITHUB_RUN_ID='[1-9][0-9]*',
                 GITHUB_RUN_ATTEMPT='[1-9][0-9]*')
 EXIT = {'pass': 0, 'fail': 1}
+SOURCE = [Path(package) / name for package in ('recovery_bench', 'arb_recovery_lab')
+          for name in ('__init__.py', '__main__.py')]
 
 
 class Invalid(Exception):
@@ -33,10 +35,20 @@ def expected_build():
     return '-'.join(values)
 
 
+def source(checkout):
+    """The folder of the ARB checkout. Without its packages, Python would run another copy."""
+    checkout = checkout.resolve()
+    for name in SOURCE:
+        if not (checkout / name).is_file():
+            raise Invalid(f'--arb has no {name.as_posix()}')
+    return checkout
+
+
 def arb(checkout, *args, **options):
-    # -m takes recovery_bench from the working directory, before any installed copy.
+    # First on the path, so that no copy on PYTHONPATH and no installed one comes before it.
+    path = os.pathsep.join(filter(None, [str(checkout), os.environ.get('PYTHONPATH')]))
     return subprocess.run([sys.executable, '-B', '-m', 'recovery_bench', *map(str, args)],
-                          cwd=checkout, **options)
+                          cwd=checkout, env=dict(os.environ, PYTHONPATH=path), **options)
 
 
 def generate(checkout, build, report):
@@ -75,7 +87,7 @@ def main():
     parser.add_argument('--arb', type=Path, required=True, help='ARB checkout at a reviewed commit')
     checkout = parser.parse_args().arb
     try:
-        return check(checkout)
+        return check(source(checkout))
     except (Invalid, OSError, ValueError, TypeError, KeyError) as exc:
         reason = exc if isinstance(exc, Invalid) else type(exc).__name__
         print(f'Invalid run: {reason}', file=sys.stderr)
