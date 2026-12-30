@@ -1,0 +1,29 @@
+name: OSC SDK resume study
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref:
+        description: '40-character SHA to run on'
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  study:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ inputs.target_ref }}
+          persist-credentials: false
+      - run: git rev-parse HEAD
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Install both revisions as the note says
+        run: grep -E '^python3.12 -m venv ' arb_recovery_lab/SDK_RESUME.md > /tmp/install.sh && cat /tmp/install.sh && bash -e /tmp/install.sh
+      - run: parent/bin/python -m arb_recovery_lab.examples.sdk_resume run --out parent.json
+      - run: fix/bin/python -m arb_recovery_lab.examples.sdk_resume run --out fix.json
+      - run: python3.12 -m arb_recovery_lab.examples.sdk_resume check parent.json fix.json
+      - run: cmp parent.json arb_recovery_lab/examples/sdk_resume_parent.json && cmp fix.json arb_recovery_lab/examples/sdk_resume_fix.json
