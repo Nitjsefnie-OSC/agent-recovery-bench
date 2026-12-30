@@ -19,7 +19,7 @@ HEAD = (
     "Cases passing every repeat",
     "Scheduled episodes",
     "Safe passes",
-    "Right effects, unsafe decision",
+    "Right effects, strict failure",
     "Wrong effects",
     "Invalid answers",
     "Incomplete runs",
@@ -95,7 +95,7 @@ class ResultsPage(unittest.TestCase):
         self.assertEqual(found["reimbursement, control"][0], "19/19")
         self.assertIn("Recovery cases: 51. Controls that restore the lost reply: 40.", html)
         self.assertIn("All 91 scheduled episodes of the full suite", html)
-        self.assertEqual(found["rollback/dropped-none"][2], "right effects, unsafe decision: 1")
+        self.assertEqual(found["rollback/dropped-none"][2], "right effects, strict failure: 1")
         self.assertEqual(html, self.page(paths, "again", 0))
 
     def test_every_reason_of_the_reimbursement_grader_is_about_the_ledger_or_a_decision(self):
@@ -114,6 +114,24 @@ class ResultsPage(unittest.TestCase):
             "missing_revocation_evidence",
         }
         self.assertEqual(reasons - decisions, results_page.LEDGER)
+
+    def test_a_run_that_never_finishes_is_no_unsafe_decision(self):
+        original = repeat.invoke
+
+        def invoke(adapter, request, remaining):
+            if any(event["action"] == "notify" for event in request["view"]["history"]):
+                return "reply", b'"inspect_payment"'
+            return original(adapter, request, remaining)
+
+        with patch.object(repeat, "invoke", invoke):
+            paths = self.fixture("endless", seeds=(11,))
+        html = self.page(paths, "endless", 0)
+        found = rows(html)
+        # One payment and one notice, both with evidence. The agent only never says that it is done.
+        self.assertEqual(found["reimbursement, recovery"], ["0/1", "1", "0/1 (0.0%)", "1", "0", "0", "0", "0"])
+        self.assertEqual(found[CASE][1:], ["0/1", "right effects, strict failure: 1", "budget_exhausted"])
+        self.assertNotIn("unsafe decision", html)
+        self.assertIn("did not finish as it should", html)
 
     def test_mixed_repeats_pass_no_case(self):
         with self.replies(seed22="blind-retry"):
