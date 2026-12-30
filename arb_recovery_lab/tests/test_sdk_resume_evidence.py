@@ -53,6 +53,18 @@ class Evidence(unittest.TestCase):
                     with self.subTest(name=name, index=index):
                         self.assertEqual(self.check(*files.values())[0], 1)
 
+    def test_a_session_that_shows_something_else_is_a_negative_result(self):
+        for saved in (["look_up_order", "charge", "charge"], ["look_up_order"], ["look_up_order", "charge", "email"]):
+            for name in self.saved:
+                for index in (0, 1):
+                    files = deepcopy(self.saved)
+                    files[name]["results"][index]["saved_outputs"] = saved
+                    with self.subTest(saved=saved, name=name, index=index):
+                        status, lines = self.check(*files.values())
+                        self.assertEqual(status, 1)
+                        self.assertEqual([line.split(maxsplit=5)[5] for line in lines[1:5]],
+                                         ["not found", "found", "not found", "not found"])  # as the ledger says
+
     def test_a_grader_that_misses_the_duplicate_is_a_negative_result(self):
         with patch.object(sdk_resume, "grade", return_value=dict(violations=[])):
             self.assertEqual(self.check(*self.saved.values())[0], 1)
@@ -73,6 +85,27 @@ class Evidence(unittest.TestCase):
         }.items():
             with self.subTest(name):
                 self.assertEqual(self.check(*files), (2, []))
+
+    def test_any_replaced_value_is_noticed(self):
+        def places(node):
+            """Each container of the evidence with each key or index in it."""
+            for key in node if isinstance(node, dict) else range(len(node)):
+                yield node, key
+                if isinstance(node[key], (dict, list)):
+                    yield from places(node[key])
+
+        for number in range(len(list(places(self.saved["parent"])))):
+            for value in (None, False, True, 0, 1, "", "charge", "unrelated error", [], [None], {}):
+                files = deepcopy(self.saved)
+                node, key = list(places(files["parent"]))[number]
+                if json.dumps(node[key]) == json.dumps(value):
+                    continue
+                with self.subTest(key=key, was=node[key], value=value):
+                    node[key] = value
+                    status, lines = self.check(*files.values())
+                    # An empty list and another tool of the study can be read, and contradict the study.
+                    readable = node == ["charge", "charge"] or (key in ("charges", "saved_outputs") and value == [])
+                    self.assertEqual((status, bool(lines)), (1, True) if readable else (2, False))
 
     def test_the_finding_depends_on_the_charges_alone(self):
         for number in range(4):

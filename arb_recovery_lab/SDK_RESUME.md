@@ -39,7 +39,7 @@ python3.12 -m arb_recovery_lab.examples.sdk_resume check arb_recovery_lab/exampl
 python3.12 -m unittest arb_recovery_lab.tests.test_sdk_resume_evidence
 ```
 
-Exit 0 means that the four results are as expected and that ARB agrees with the ledger, 1 that a result is not, 2 that a file is unusable.
+Exit 0 means that the charges and the saved session of all four results are as expected and that ARB agrees with the ledger, 1 that one is not, 2 that a file is unusable or that another error than the failed save was recorded.
 
 To make the two files again, install each revision in an environment of its own. The runs need no network and no key after that.
 

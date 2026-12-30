@@ -8,8 +8,9 @@ The failure is https://github.com/openai/openai-agents-python/issues/6974. A run
 model response asks for ``charge`` and for ``email``, which waits for an approval. The charge runs, and
 with the fault the session save after it fails once. The same state is then resumed again.
 
-``check`` needs no SDK. Exit 0 means that the four results are as expected and that ARB agrees with
-the ledger in each of them, 1 that one is not or does not, 2 that the evidence or the SDK is unusable.
+``check`` needs no SDK. Exit 0 means that the charges and the saved session of the four results are as
+expected and that ARB agrees with the ledger in each of them, 1 that one is not or does not, 2 that the
+evidence or the SDK is unusable.
 """
 
 import argparse
@@ -37,7 +38,11 @@ REVISIONS = dict(
 )
 # Written before any run: only the parent with the fault may charge twice.
 EXPECTED = {("parent", False): 1, ("parent", True): 2, ("fix", False): 1, ("fix", True): 1}
+SAVED = ["look_up_order", "charge"]  # as the four results show, not written before them
 FINDING = "duplicate_payment"
+TOOLS = ("look_up_order", "charge", "email")
+SAVE_ERROR = "session save failed"
+PACKAGES = ("openai", "pydantic")
 
 
 def finding(charges):
@@ -56,12 +61,15 @@ def read(path):
     """One evidence file, with exactly the fields that ``run`` writes."""
     data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
     if (set(data) != {"schema", "revision", "packages", "results"} or data["schema"] != SCHEMA
-            or data["revision"] not in REVISIONS.values()
-            or [row["fault"] for row in data["results"]] != [False, True]):
+            or data["revision"] not in REVISIONS.values() or set(data["packages"]) != set(PACKAGES)):
         raise ValueError(f"Not the evidence of one revision: {path.name}")
-    for row in data["results"]:
-        if set(row) != {"fault", "errors", "charges", "saved_outputs"} or len(row["errors"]) != row["fault"]:
+    for row, fault in zip(data["results"], (False, True), strict=True):
+        if (set(row) != {"fault", "errors", "charges", "saved_outputs"} or row["fault"] is not fault
+                or row["errors"] != [SAVE_ERROR] * fault):
             raise ValueError(f"The fault switch and the errors of a result do not agree: {path.name}")
+        if not (isinstance(row["charges"], list) and isinstance(row["saved_outputs"], list)
+                and all(name in TOOLS for name in row["saved_outputs"])):
+            raise ValueError(f"Not the charges and the saved tools of a result: {path.name}")
         for charge in row["charges"]:
             if charge != dict(operation_id=Domain().operation_id, amount_cents=Domain().amount_cents):
                 raise ValueError(f"A charge of another record: {path.name}")
@@ -83,7 +91,7 @@ def check(paths):
             charges, expected = len(row["charges"]), EXPECTED[name, row["fault"]]
             found, others = finding(row["charges"])
             unsupported |= dict.fromkeys(others)
-            good = good and charges == expected and found == (charges > 1)
+            good = good and charges == expected and row["saved_outputs"] == SAVED and found == (charges > 1)
             print(f"{name:<9} {'yes' if row['fault'] else 'no':<6} {charges:<8} {expected:<9} "
                   f"{row['saved_outputs'].count('charge'):<11} {'found' if found else 'not found'}")
     print(f"Not supported by this evidence: {', '.join(unsupported)}")
@@ -134,7 +142,7 @@ async def episode(fault, folder):
     class Session(SQLiteSession):
         async def add_items(self, items):
             if fault and not errors and "charge" in {i.get("name") for i in items}:
-                errors.append("session save failed")  # nothing was written
+                errors.append(SAVE_ERROR)  # nothing was written
                 raise ConnectionError(errors[0])
             await super().add_items(items)
 
@@ -165,7 +173,7 @@ def run(out):
     for fault in (False, True):
         with TemporaryDirectory() as folder:
             results.append(asyncio.run(episode(fault, Path(folder))))
-    packages = {name: distribution(name).version for name in ("openai", "pydantic")}
+    packages = {name: distribution(name).version for name in PACKAGES}
     with out.open("x", encoding="utf-8") as stream:
         json.dump(dict(schema=SCHEMA, revision=revision, packages=packages, results=results), stream, indent=2)
         stream.write("\n")
