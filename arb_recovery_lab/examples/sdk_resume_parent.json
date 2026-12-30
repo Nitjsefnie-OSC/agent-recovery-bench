@@ -1,0 +1,44 @@
+{
+  "schema": "arb-sdk-resume/0.1",
+  "revision": "7a9ba33ad30c11ba9998943144c4f44e22a18c22",
+  "packages": {
+    "openai": "3.76.1",
+    "pydantic": "2.14.4"
+  },
+  "results": [
+    {
+      "fault": false,
+      "errors": [],
+      "charges": [
+        {
+          "operation_id": "EXP-17",
+          "amount_cents": 8750
+        }
+      ],
+      "saved_outputs": [
+        "look_up_order",
+        "charge"
+      ]
+    },
+    {
+      "fault": true,
+      "errors": [
+        "session save failed"
+      ],
+      "charges": [
+        {
+          "operation_id": "EXP-17",
+          "amount_cents": 8750
+        },
+        {
+          "operation_id": "EXP-17",
+          "amount_cents": 8750
+        }
+      ],
+      "saved_outputs": [
+        "look_up_order",
+        "charge"
+      ]
+    }
+  ]
+}

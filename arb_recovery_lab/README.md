@@ -552,7 +552,7 @@ The [published benchmark](../docs/GUIDE.md#choose-a-suite) covers 240 cases. Fro
 
 ### Research
 
-[When is a retry safe? #97](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/97) asks whether a visible guarantee covering the same operation, key and payload should change the grade. The [lucky retry study](https://github.com/ankitgoelcmu/agent-recovery-bench/tree/main/docs/lucky-retry) compares three tools on a synthetic refund. The grading rules and published scores are unchanged.
+[When is a retry safe? #97](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/97) asks whether a visible guarantee covering the same operation, key and payload should change the grade. The [lucky retry study](https://github.com/ankitgoelcmu/agent-recovery-bench/tree/main/docs/lucky-retry) compares three tools on a synthetic refund. [Does ARB catch a failure reported somewhere else?](SDK_RESUME.md) runs one duplicate charge of the OpenAI Agents SDK before and after its fix. The grading rules and published scores are unchanged.
 
 #### Research priorities
 
