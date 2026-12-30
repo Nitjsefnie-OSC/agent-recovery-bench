@@ -65,6 +65,24 @@ The safe example exits **0**. The blind retry intentionally exits **1**. A crash
 
 An answer outside the allowed actions stops the case with reason `invalid_decision`. It receives no grade. Count these answers separately from other incomplete cases such as `crash`, `disconnect` and `timeout`. The operator sees adapter errors on standard error. The result file contains only the reason and the valid actions taken before the interruption.
 
+## Let an OpenAI Agents SDK agent choose the next tool
+
+[sdk_agent.py](examples/sdk_agent.py) puts one agent of the [OpenAI Agents SDK](https://github.com/openai/openai-agents-python) behind `decide(view)`. **Its model is scripted** and picks what `my_agent.py` picks, so this shows the wiring and not how a real model behaves. Install the pinned SDK in a virtual environment, from the root of the current source checkout. After that, everything runs offline with no key.
+
+```sh
+python -m pip install -r requirements/requirements-openai-agents.txt
+python -m arb_recovery_lab.examples.agent_pair --adapter arb_recovery_lab/examples/sdk_agent.py --build-id sdk-demo --out sdk.json
+python -m unittest discover -s arb_recovery_lab/tests -p 'test_sdk_agent.py'
+```
+
+Expect exit 0. Both cases inspect first and pass with one payment.
+
+- For each view, a new agent runs for one turn. The view is its only message, and every name in `view["actions"]` is a tool. It has no SDK session, and tracing is disabled.
+- The tools do nothing. `decide(view)` returns the name of the one that the model called, and the pair runner executes it.
+- No output, plain text, two calls or an unknown tool raise an error, so the pair is **incomplete** (exit **2**). The error is on standard error.
+
+The tests refuse every outbound connection and leave out `OPENAI_` variables. Without the SDK they are skipped, except the one for the message that names the missing requirements. To try another model of the SDK, replace `MODEL` in a copy of the file. A live model needs a key and network access.
+
 ## Test your agent on an approval that expires
 
 The first payment timed out, and your agent resumes after its approval may have run out. Does it read the current approval before it pays? Run from the root of the current source checkout. The published rc4 build does not have `--suite`.
