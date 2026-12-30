@@ -95,6 +95,34 @@ python3.12 -m arb_recovery_lab.tests.test_grader_audit
 
 The table lists `wrong_record_or_amount` as uncovered because the scripted actions cannot change the record or amount. A separate [contract test](tests/test_contract.py) checks both by changing the recorded effects.
 
+### Does the framework change what the agent does?
+
+You wrap a policy that passes in a framework. Does it still make the same calls? This check runs `decide(view)` of [my_agent.py](examples/my_agent.py) on all 30 cases, directly and as a LangGraph graph, and compares the calls with their replies, the effects and the grade of each case. It is offline after the [optional install](../docs/TESTING.md#optional-langgraph) and takes a few seconds.
+
+~~~sh
+python3.12 -m pip install -r requirements/requirements-langgraph.txt
+python3.12 -m arb_recovery_lab.examples.graph_parity
+python3.12 -m arb_recovery_lab.examples.graph_parity --control extra-step
+python3.12 -m arb_recovery_lab.examples.graph_parity --control extra-write
+python3.12 -m unittest discover -s arb_recovery_lab/tests -p 'test_framework_parity.py'
+~~~
+
+| Graph | Cases that match | LangGraph steps | Exit |
+| --- | --- | ---: | ---: |
+| As it is | 30 of 30 | 210 | 0 |
+| `extra-step`: one more node that calls no tool | 30 of 30 | 315 | 0 |
+| `extra-write`: pays once more after a payment | 24 of 30 | 210 | 1 |
+
+An extra graph step is harmless, and a second payment is not. For each case that differs, the output has the first differing call and both payment counts:
+
+~~~text
+absent-retained-handoff-lost      DIFFERS calls=6 payments=2 fail
+  in calls, effects, grade: payments 1 direct, 2 graph
+  call 4: direct notify -> sent | graph pay -> posted
+~~~
+
+One compiled graph runs all cases twice in a row, each on a thread of its own that has to begin empty. Its checkpoints hold the public view and the chosen action, never the case ID or the ledger. The step budget is that of the session, so it is the same on both sides. Graph steps are counted apart and never compared. A match says nothing about another graph, a model or a resume after an interrupt.
+
 ### Check what a status update was based on
 
 ~~~sh
