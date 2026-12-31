@@ -8,6 +8,7 @@
 - [Hamzaa6296](https://github.com/Hamzaa6296) added a [cancellation report](examples/cancellation_effects.py) that shows extra stock releases and vouchers after retries ([#168](https://github.com/ankitgoelcmu/agent-recovery-bench/pull/168)). It validates the evidence before printing totals.
 - `arb report --format markdown` and `--format html` write [a verified release decision for a ticket or as an offline page](arb_recovery_lab/PRS.md#put-the-decision-in-a-ticket-or-on-a-page): blockers beside evidence gaps, coverage, digests and the changes from a comparable baseline ([#242](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/242), [#243](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/243)).
 - The [GitHub Action](docs/ACTION.md) annotates each required case that failed with its reason, at most eight of them, and tells missing or invalid evidence and advisory cases apart ([#244](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/244)).
+- An optional workflow keeps [one pull request comment](docs/ACTION.md#keep-one-comment-on-the-pull-request) with the current verdict, its blockers and a link to the run ([#245](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/245)). Late runs and comments by people are left alone. The action itself posts nothing.
 
 ## 1.0.0rc5 — 2026-12-30
 

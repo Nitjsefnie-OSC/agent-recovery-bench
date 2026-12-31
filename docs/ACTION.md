@@ -203,6 +203,104 @@ The consumer jobs run these three.
 
 Run `python -m unittest tests.test_recovery_action` from a checkout to reproduce these outcomes offline.
 
+## Keep one comment on the pull request
+
+The action posts nothing. To show reviewers the current decision, add a second workflow that keeps one comment up to date with [scripts/recovery_comment.py](../scripts/recovery_comment.py). See the comment through a failure, a repair and a late run first, offline:
+
+~~~sh
+python -m examples.release_comment
+~~~
+
+In the workflow above, use `on: [pull_request]` and add this step after **Create this build's report**. It uploads the synthetic report, which readers of the repository can download for a day.
+
+~~~yaml
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: arb-candidate
+          path: ${{ runner.temp }}/candidate.json
+          retention-days: 1
+~~~
+
+Then save this as a workflow of its own on the default branch:
+
+~~~yaml
+name: Recovery comment
+on:
+  workflow_run:
+    workflows: [Recovery check]
+    types: [completed]
+permissions: {}
+jobs:
+  comment:
+    # Skip forks, and runs whose pull request is closed.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.pull_requests[0].number
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      pull-requests: write
+    concurrency:
+      group: arb-comment-${{ github.event.workflow_run.pull_requests[0].number }}
+      queue: max
+    steps:
+      - name: Require a pinned revision
+        env:
+          ARB_SHA: ${{ vars.ARB_SHA }}
+        run: '[[ "$ARB_SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: ankitgoelcmu/agent-recovery-bench
+          ref: ${{ vars.ARB_SHA }}
+          path: arb
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        # Without a report, the comment says that the run is invalid.
+        continue-on-error: true
+        with:
+          name: arb-candidate
+          path: ${{ runner.temp }}/saved
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Update the comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PULL: ${{ github.event.workflow_run.pull_requests[0].number }}
+          REVISION: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          # The same plan as in the check. A pull request cannot change this copy.
+          cat > "$RUNNER_TEMP/plan.json" <<'JSON'
+          {
+            "seed": 42,
+            "versions": {"implementation":"1.0.0rc3","report_schema":"1.0.0","dataset":"1.0.0","scoring":"1.0.0"},
+            "required_cases": ["refund/combined/full/withheld/done/append"]
+          }
+          JSON
+          python -I -S -B arb/scripts/recovery_comment.py \
+            --plan "$RUNNER_TEMP/plan.json" --candidate "$RUNNER_TEMP/saved/candidate.json" \
+            --repository "$GITHUB_REPOSITORY" --revision "$REVISION" --run-id "$RUN_ID" \
+            --run-number "$RUN_NUMBER" --run-attempt "$RUN_ATTEMPT" --publish "$PULL"
+~~~
+
+Without `--publish`, the same command prints the comment and needs no network.
+
+- **What it says.** The verdict, the revision, the counts, at most five blockers with the grader's reasons, and a link to the run. It leaves out traces, paths and the labels of a report. The script checks the saved report again against its own copy of the plan.
+- **What it edits.** Only a comment by `github-actions[bot]` whose first line is the script's marker. A person's comment stays as it is, even with a copied marker. With two such comments it stops until you delete one.
+- **Late runs.** A run changes nothing when its revision is no longer the head of the pull request, or when the comment already reports a later run or attempt. The same result again changes nothing.
+- **The write token.** `workflow_run` [gives a write token even after a run from a fork](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run), so the `if` skips forks. The job checks out the pinned ARB revision only, never the pull request, and reads its report as data. The adapter ran in the other job, so the report is as trustworthy as that job.
+
+The comment is advice. Keep the check itself required.
+
+Run `python -m unittest tests.test_recovery_comment` from a checkout to reproduce these outcomes offline.
+
 ## Watch the same cases on a schedule
 
 A recovery path can start failing with no release of yours, after a dependency changed. [examples/recovery_monitor.py](../examples/recovery_monitor.py) compares an approved baseline with the saved reports of later runs of the same cases. It works offline, on synthetic simulator reports.

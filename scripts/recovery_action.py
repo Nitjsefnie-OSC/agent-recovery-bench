@@ -16,6 +16,7 @@ from recovery_bench.reporting import read
 from recovery_bench.validation import decode, same
 
 
+TITLES = ('pass', 'failed case', 'invalid run')
 GATE = (sys.executable, '-E', '-S', '-B', '-m', 'examples.release_gate')
 
 
@@ -27,6 +28,13 @@ def names(cases):
 
 def missing_text(cases):
     return 'Missing required cases: ' + names(cases)
+
+
+def failure_reasons(requirements, report):
+    """The grader's reason for each failing case of a verified report."""
+    if 'schema' in requirements:
+        return violations(report)
+    return {row['case']: failure_reason(row['scores']) for row in report['results'][0]['rows']}
 
 
 def annotation(kind, title, text):
@@ -76,10 +84,7 @@ def evaluate():
         return 2, [], []
 
     failed = expected['failed']
-    if recovery:
-        reasons = violations(report)
-    else:
-        reasons = {row['case']: failure_reason(row['scores']) for row in report['results'][0]['rows']}
+    reasons = failure_reasons(requirements, report)
     required = set(requirements['required_cases'])
     optional = sum(bool(reason) for case, reason in reasons.items() if case not in required)
     notes = annotations(missing, failed, reasons, optional)
@@ -125,7 +130,7 @@ def main():
             OverflowError, RecursionError, subprocess.SubprocessError):
         # Exception text, tool output and file paths can all contain private data.
         code, lines, notes = 2, [], []
-    title = ('pass', 'failed case', 'invalid run')[code]
+    title = TITLES[code]
     verdict = ('pass', 'fail', 'invalid')[code]
     if code == 2 and not lines:
         lines = ['Check the plan, evidence, comparison and output destination.']
