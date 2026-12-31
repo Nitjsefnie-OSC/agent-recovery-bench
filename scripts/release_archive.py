@@ -72,8 +72,9 @@ def build(version, dist, out, repository=ROOT):
 def checksums(path):
     lines = [LINE.fullmatch(line) for line in text(path).splitlines()]
     names = [line[2] for line in lines if line]
-    if not names or not all(lines) or names != sorted(set(names)):
-        raise ValueError(f'{path.name} is not a sorted list of checksums')
+    # A list with its own checksum in it cannot be right.
+    if not names or not all(lines) or names != sorted(set(names)) or SUMS in names:
+        raise ValueError(f'{path.name} is not a sorted list of checksums of the other files')
     return {line[2]: line[1] for line in lines}
 
 

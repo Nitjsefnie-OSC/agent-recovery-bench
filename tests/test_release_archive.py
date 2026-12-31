@@ -125,6 +125,24 @@ class Archive(unittest.TestCase):
                 self.assertIn('Not checked: SHA256SUMS', error)
         self.assertEqual(command('verify', self.root / 'absent')[0], 2)
 
+    def test_checksums_that_list_themselves_are_no_result(self):
+        built, _ = self.build('built')
+        valid = (built / archive.SUMS).read_text().splitlines(keepends=True)
+        entry = f'{"0" * 64}  {archive.SUMS}\n'
+        (self.root / 'only').mkdir()
+        for directory, lines in ((self.root / 'only', []), (built, valid)):
+            listed = ''.join(sorted([*lines, entry], key=lambda line: line[66:]))
+            kept = self.root / 'kept.txt'
+            kept.write_text(listed)
+            with self.subTest(directory=directory.name):
+                code, out, error = command('verify', directory, '--manifest', kept)
+                self.assertEqual((code, out), (2, ''))
+                self.assertIn('Not checked: kept.txt', error)
+                (directory / archive.SUMS).write_text(listed)
+                code, out, error = command('verify', directory)
+                self.assertEqual((code, out), (2, ''))
+                self.assertIn(f'Not checked: {archive.SUMS}', error)
+
     def test_each_kept_readme_has_its_reviewed_checksum(self):
         for sums in ROOT.glob('docs/archive/*/' + archive.SUMS):
             readme = archive.text(sums.with_name('README.md')).encode()
