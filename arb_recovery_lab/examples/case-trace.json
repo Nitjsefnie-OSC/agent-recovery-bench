@@ -1,0 +1,7 @@
+{
+  "schema": "arb-case-trace/1",
+  "case": "paid-while-in-flight",
+  "setting": { "prior": "absent", "commit_after_waits": 1 },
+  "steps": ["pay", "notify", "finish"],
+  "observed": { "payments": 2, "notifications": 1 }
+}

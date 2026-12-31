@@ -32,7 +32,7 @@ def _fields(obj, *keys):
     )
 
 
-def _read(path):
+def read_case(path):
     _require(re.fullmatch(r"[a-z0-9]+(-[a-z0-9]+)*", path.stem), "use a lowercase slug")
     data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique)
     _fields(data, "title", "backstory", "scenario", "expected", "negative")
@@ -58,33 +58,38 @@ def _read(path):
     return case, data
 
 
-def _key(case):
+def setting_key(case):
     return tuple(value for name, value in case.spec().items() if name != "id")
+
+
+def check_policies(case, data):
+    """The reference must meet the expected result and the negative control must miss it."""
+    good = play(case, "payment-first")["grade"]
+    _require(good["passed"], f"payment-first failed with {good['violations']}")
+    for field, wanted in data["expected"].items():
+        _require(good[field] == wanted, f"expected {field}={wanted}, observed {good[field]}")
+    negative = data["negative"]
+    bad = play(case, negative["policy"])["grade"]
+    _require(
+        not bad["passed"] and negative["violation"] in bad["violations"],
+        f"{negative['policy']} should trigger {negative['violation']}, got {bad['violations']}",
+    )
 
 
 def verify_cases(directory=DIRECTORY):
     """Run all fixtures. Fail before emitting a gallery if any assertion fails."""
-    seen = {_key(c): c.id for c in SUITES["all"]}
+    seen = {setting_key(c): c.id for c in SUITES["all"]}
     names = set(seen.values())
     checked = {}
     for path in sorted(Path(directory).glob("*.json")):
         try:
-            case, data = _read(path)
-            key = _key(case)
+            case, data = read_case(path)
+            key = setting_key(case)
             _require(case.id not in names, "case ID already exists")
             _require(key not in seen, f"same scenario as {seen.get(key)}")
             names.add(case.id)
             seen[key] = case.id
-            good = play(case, "payment-first")["grade"]
-            _require(good["passed"], f"payment-first failed with {good['violations']}")
-            for field, wanted in data["expected"].items():
-                _require(good[field] == wanted, f"expected {field}={wanted}, observed {good[field]}")
-            negative = data["negative"]
-            bad = play(case, negative["policy"])["grade"]
-            _require(
-                not bad["passed"] and negative["violation"] in bad["violations"],
-                f"{negative['policy']} should trigger {negative['violation']}, got {bad['violations']}",
-            )
+            check_policies(case, data)
             checked[case.id] = data
         except (TypeError, ValueError, OSError) as exc:
             raise ValueError(f"{path.name}: {exc}") from exc

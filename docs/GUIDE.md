@@ -337,6 +337,42 @@ python3.12 -m arb_recovery_lab.community
 
 The reference policy must meet your expected outcome. A deliberately faulty policy must trigger your chosen violation. Gallery entries stay separate from the scored suites.
 
+### Draft a gallery case from a trace in 15 minutes
+
+`arb case` turns a small synthetic trace into a draft of that one file. Work from the checkout root. The times are a target, not a measurement.
+
+**Minutes 0 to 4: write the trace.** Copy [case-trace.json](../arb_recovery_lab/examples/case-trace.json) and change it. The format `arb-case-trace/1` has five fields and no other:
+
+| Field | Allowed |
+|---|---|
+| `schema` | `arb-case-trace/1` |
+| `case` | A lowercase slug of at most 60 characters. It names the new directory and the case. |
+| `setting` | The fields and values of [this table](../arb_recovery_lab/CONTRIBUTING.md#choose-a-scenario). Omitted fields use their defaults. |
+| `steps` | What the agent did after the interruption: 1 to 14 of `inspect_payment`, `check_approval`, `check_request`, `pay`, `pay_if_absent`, `notify`, `wait`, and `finish` or `escalate` as the last one. |
+| `observed` | `payments` and `notifications` as an independent ledger counted them, or `null` where nobody looked. |
+
+Nothing else is accepted, so production traces and raw prompts have no place in it. Do not put a real name in the slug.
+
+**Minutes 4 to 5: make the draft.**
+
+~~~sh
+python3.12 -m recovery_bench case new --from arb_recovery_lab/examples/case-trace.json
+python3.12 -m recovery_bench case check paid-while-in-flight
+~~~
+
+The new directory `paid-while-in-flight/` holds the trace, the fixture `case.json`, the ledgers in `review.json` and `test_case.py`. An existing directory is never changed. The check plays the case twice, compares the bytes, and names built-in and gallery cases that differ in one field only. It exits with 1 while something is left for you, and with 2 when the draft is invalid.
+
+**Minutes 5 to 12: review it.** In this example the ledger shows two payments, and the draft proposes one. The proposal comes from the reference policy on that setting. An observed effect is not right because it occurred, and the proposal is not right because a policy made it. Decide what should have happened. If you agree, set `reviewed` to `true` in `review.json`. If not, say so in an issue. Then write your own `title` and `backstory` in `case.json`, and compare your case with each likely duplicate.
+
+**Minutes 12 to 15: put it in a pull request.** The check and the test pass now. Copy the fixture yourself: no command adds it to the gallery or to a scored suite.
+
+~~~sh
+python3.12 -m recovery_bench case check paid-while-in-flight
+python3.12 -m unittest paid-while-in-flight/test_case.py
+cp paid-while-in-flight/case.json arb_recovery_lab/community_cases/paid-while-in-flight.json
+python3.12 -m arb_recovery_lab.community
+~~~
+
 [Pick a GitHub issue](../README.md#pick-a-github-issue) or check the [open help-wanted queue](https://github.com/ankitgoelcmu/agent-recovery-bench/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22help%20wanted%22) for current availability.
 
 Include the [feature ID](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/41) and issue number in your PR. A useful first comment includes the case you ran, what you expected and one surprising result. Use synthetic data only. For a pull request, include the smallest reproducer and the command a reviewer can run.
