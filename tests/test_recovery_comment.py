@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -10,7 +11,7 @@ import unittest
 from examples.release_comment import Comments, PLAN, REPOSITORY, decision
 from recovery_bench.reporting import run
 from scripts import recovery_comment as comment
-from scripts.recovery_comment import BOT, Run, publish, render
+from scripts.recovery_comment import BOT, Run, assess, publish, render
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD, NEW = 'a' * 40, 'b' * 40
@@ -54,6 +55,33 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(publish(client, second[1], second[0], NEW), 'created')
         self.assertEqual(publish(client, first[1], first[0], NEW), 'stale')
         self.assertEqual(client.comments()[0]['body'], second[1])
+
+    def test_a_rerun_without_a_report_does_not_reuse_the_first_attempt(self):
+        # The artifacts of every attempt stay on one run ID, so only the names in the guide keep them apart.
+        guide = (ROOT / 'docs/ACTION.md').read_text(encoding='utf-8')
+        [upload] = re.findall(r'actions/upload-artifact@.*?name: (.*?)\n', guide, re.S)
+        [download] = re.findall(r'actions/download-artifact@.*?name: (.*?)\n', guide, re.S)
+
+        def name(template, **context):
+            return re.sub(r'\$\{\{ github\.(.*?) \}\}', lambda found: str(context[found[1]]), template)
+
+        client, artifacts = Comments(), {}
+        with TemporaryDirectory() as folder:
+            plan, report = Path(folder, 'plan.json'), Path(folder, 'candidate.json')
+            plan.write_text(json.dumps(PLAN), encoding='utf-8')
+            report.write_text(json.dumps(run(['reference'], workflow='refund', suite='combined')), encoding='utf-8')
+            for attempt, uploaded, said in ((1, True, 'created'), (2, False, 'updated')):
+                if uploaded:
+                    artifacts[name(upload, run_attempt=attempt)] = report
+                # The comment workflow is a run of its own, and this is its first attempt.
+                wanted = name(download, run_attempt=1, **{'event.workflow_run.run_attempt': attempt})
+                build = RUN._replace(attempt=attempt)
+                body = render(*assess(plan, artifacts.get(wanted, Path(folder, 'absent.json'))), build, REPOSITORY)
+                self.assertEqual(publish(client, body, build, NEW), said)
+                self.assertIn('### ARB · ' + ('pass' if uploaded else 'invalid run'), client.comments()[0]['body'])
+        [current] = client.comments()
+        self.assertIn('run=7 attempt=2', current['body'])
+        self.assertNotIn('ARB · pass', current['body'])
 
     def test_only_the_marker_on_the_first_line_counts(self):
         moved = '> quoted\n' + self.failure

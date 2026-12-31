@@ -216,7 +216,7 @@ In the workflow above, use `on: [pull_request]` and add this step after **Create
 ~~~yaml
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: arb-candidate
+          name: arb-candidate-${{ github.run_attempt }}
           path: ${{ runner.temp }}/candidate.json
           retention-days: 1
 ~~~
@@ -263,7 +263,7 @@ jobs:
         # Without a report, the comment says that the run is invalid.
         continue-on-error: true
         with:
-          name: arb-candidate
+          name: arb-candidate-${{ github.event.workflow_run.run_attempt }}
           path: ${{ runner.temp }}/saved
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
@@ -295,6 +295,7 @@ Without `--publish`, the same command prints the comment and needs no network.
 - **What it says.** The verdict, the revision, the counts, at most five blockers with the grader's reasons, and a link to the run. It leaves out traces, paths and the labels of a report. The script checks the saved report again against its own copy of the plan.
 - **What it edits.** Only a comment by `github-actions[bot]` whose first line is the script's marker. A person's comment stays as it is, even with a copied marker. With two such comments it stops until you delete one.
 - **Late runs.** A run changes nothing when its revision is no longer the head of the pull request, or when the comment already reports a later run or attempt. The same result again changes nothing.
+- **Reruns.** Every attempt keeps the run ID, so the name of the artifact holds the attempt. An attempt that uploads no report gets an **invalid run**, never the report of an earlier one. Use **Re-run all jobs**, since **Re-run failed jobs** skips a report job that passed.
 - **The write token.** `workflow_run` [gives a write token even after a run from a fork](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run), so the `if` skips forks. The job checks out the pinned ARB revision only, never the pull request, and reads its report as data. The adapter ran in the other job, so the report is as trustworthy as that job.
 
 The comment is advice. Keep the check itself required.
