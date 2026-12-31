@@ -152,6 +152,25 @@ class Summary(unittest.TestCase):
         self.assertEqual(saved["summary_sha256"], sha256(text.encode()).hexdigest())
         self.assertEqual(before, {path.name: path.read_bytes() for path in (self.runs / "a").iterdir()})
 
+    def test_the_manifest_names_a_verified_baseline(self):
+        def inputs(run, code, *extra):
+            manifest = self.root / f"{len(list(self.root.iterdir()))}.json"
+            text = self.report(run, code, "markdown", "--manifest", manifest, *extra)
+            found = json.loads(manifest.read_text())["inputs"]
+            for value in found.values():
+                self.assertIn(value, section(text, "Artifacts"))
+            return found
+
+        alone, before = inputs("b", 0), inputs("a", 1)
+        parts = "plan_sha256", "evidence_sha256", "receipt_sha256"
+        self.assertEqual(set(alone), {*parts, "policy_sha256"})
+        baseline = {f"baseline_{part}": before[part] for part in parts}
+        self.assertEqual(inputs("b", 0, *self.baseline("a")), alone | baseline)
+        # Verified, so it decided what the summary says, although the two are not comparable.
+        same = {f"baseline_{part}": alone[part] for part in parts}
+        self.assertEqual(inputs("b", 0, *self.baseline("b")), alone | same)
+        self.assertEqual(inputs("b", 0, *self.baseline("partial")), alone)
+
     def test_only_two_verified_builds_of_one_scope_are_compared(self):
         for form in summary.FORMATS:
             with self.subTest(form):

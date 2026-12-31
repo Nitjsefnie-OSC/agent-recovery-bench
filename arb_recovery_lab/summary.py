@@ -44,7 +44,7 @@ def failing(receipt):
 def compare(new, old):
     """The section on the baseline: a note, and the cases whose failures changed."""
     head = ("Case", "Arm", "Change", "Failed repeats before", "Failed repeats now")
-    if old is None or old["evaluation"] == "invalid":
+    if old is None:
         return "Not compared: the baseline is not verified.", head, []
     if new["evaluation"] == "invalid":
         return "Not compared: this build is not verified.", head, []
@@ -99,8 +99,17 @@ def refused(baseline=None):
     return model("invalid", ("Build", "unverified"), [], gap, [("Verified", 0)], {}, baseline=baseline)
 
 
-def of_run(receipt, repeats, baseline=None):
-    """The decision of ``release_review`` on a run folder."""
+def pins(receipt, of=""):
+    """The SHA-256 of what a receipt was made from, and its own: the pin that ``release_review create`` prints."""
+    return {
+        f"{of}plan".capitalize(): receipt["plan_sha256"],
+        f"{of}evidence".capitalize(): receipt["evidence_sha256"],
+        f"{of}receipt".capitalize(): sha256(release_review.encode(receipt)).hexdigest(),
+    }
+
+
+def of_run(receipt, repeats, baseline=None, old=None):
+    """The decision of ``release_review`` on a run folder. ``old`` is the receipt of a verified baseline."""
     blockers = [
         (*key, f"{len(failed)} of {repeats}", ", ".join(sorted(reasons)))
         for key, (failed, reasons) in failing(receipt).items()
@@ -129,13 +138,7 @@ def of_run(receipt, repeats, baseline=None):
         ("Verified trials", counts["pass"] + counts["fail"]),
         ("Passed trials", counts["pass"]),
     ]
-    digests = {
-        "Plan": receipt["plan_sha256"],
-        "Policy": receipt["policy_sha256"],
-        "Evidence": receipt["evidence_sha256"],
-        # The pin that `release_review create` prints for the same inputs.
-        "Receipt": sha256(release_review.encode(receipt)).hexdigest(),
-    }
+    digests = {"Policy": receipt["policy_sha256"], **pins(receipt), **(pins(old, "baseline ") if old else {})}
     build = ("Build ID, SHA-256", receipt["build_sha256"])
     return model(receipt["evaluation"], build, blockers, gaps, coverage, digests, effects, holds, baseline)
 
@@ -248,11 +251,13 @@ def summarize(args):
     require(not evidence.is_file(), "--policy, --build and --baseline are for a run folder")
     require(args.policy and args.build, "a run folder needs --policy and --build")
     receipt, repeats = receipt_of(evidence, args.plan, args.policy, args.build)
-    baseline = None
+    baseline = old = None
     if args.baseline:
         old, _ = receipt_of(args.baseline, args.baseline_plan, args.policy)
+        if old is not None and old["evaluation"] == "invalid":
+            old = None
         baseline = compare(receipt or {"evaluation": "invalid"}, old)
-    return refused(baseline) if receipt is None else of_run(receipt, repeats, baseline)
+    return refused(baseline) if receipt is None else of_run(receipt, repeats, baseline, old)
 
 
 def configure(parser):
@@ -300,7 +305,7 @@ def execute(args):
         decision=data["decision"],
         summary_sha256=digest,
     )
-    entry["inputs"] = {name.lower() + "_sha256": value for name, value in data["digests"].items()}
+    entry["inputs"] = {name.lower().replace(" ", "_") + "_sha256": value for name, value in data["digests"].items()}
     try:
         for path, content in zip(outputs, (raw, (json.dumps(entry, indent=2) + "\n").encode()), strict=False):
             with path.open("xb") as stream:

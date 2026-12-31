@@ -201,7 +201,7 @@ The last page is the [sample](examples/release_summary.html). Open it in a brows
 
 Both formats show the build, the blockers, the evidence gaps, the coverage and the SHA-256 of the plan, the policy, the evidence and the receipt. The last one is the pin of `release_review create` for the same inputs. The exit code is that of the decision. For example, the copy of the unsafe run without one control is `invalid` with exit 2, and still names both verified failures as a blocker beside the missing trial. Inputs that the review refuses give an `invalid` summary that repeats nothing from them.
 
-- **The baseline** is compared only if both runs are verified, are of different builds and have the same cases, seeds, time limit and policy. Otherwise the summary says why not. A case that now passes is no proof of a more reliable build.
+- **The baseline** is compared only if both runs are verified, are of different builds and have the same cases, seeds, time limit and policy. Otherwise the summary says why not. The SHA-256 of a verified baseline's plan, evidence and receipt stand beside those of this build. A case that now passes is no proof of a more reliable build.
 - **`--manifest FILE`** records the SHA-256 of the summary beside those of its inputs. Keep it, or the digest that the command prints, with the ticket or the protected job. Nothing is written into the evidence, and an existing file is never replaced.
 - **A saved report** needs no policy or build ID: `arb report REPORT --plan PLAN --format markdown --out FILE` shows the verdict of [`arb gate`](../docs/VERDICT_CONTRACT.md) for every report that the gate reads.
 
