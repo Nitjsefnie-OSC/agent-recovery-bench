@@ -71,6 +71,7 @@ def parser():
     caps.add_argument('--json', action='store_true', required=True, help='Write machine-readable JSON')
     demo = sub.add_parser('demo', help='Compare retry and inspection after a hidden refund')
     from . import badge, gate
+    from arb_recovery_lab import summary
     from arb_recovery_lab.examples import agent_pair
     for name, module in [('gate', gate), ('badge', badge), ('agent', agent_pair)]:
         command = sub.add_parser(name, help=module.__doc__, description=module.__doc__)
@@ -119,6 +120,7 @@ def parser():
     t.add_argument('file', nargs='?')
     t.add_argument('--csv', type=Path)
     t.add_argument('--json',action='store_true')
+    summary.configure(t)
     sub.add_parser('providers',help='List provider capabilities')
     sub.add_parser('doctor',help='Check dependencies without contacting a service')
     m=sub.add_parser('models',help='Read local Ollama tags')
@@ -169,6 +171,10 @@ def execute(args):
         rows = examples()
         print(canonical(rows) if args.json else lucky(rows) if args.lucky else render(rows))
         return 0
+    if cmd == 'report':
+        from arb_recovery_lab import summary
+        if summary.wanted(args):
+            return summary.execute(args)
     if (cmd in ('providers','doctor','models','resume','replay')
         or cmd=='run' and (args.provider is not None or args.config or args.model is not None
             or args.endpoint or args.source or args.run or args.dry_run or args.allow_live

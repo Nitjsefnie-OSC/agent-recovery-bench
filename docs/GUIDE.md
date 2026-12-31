@@ -148,6 +148,8 @@ arb validate mine.json
 arb report mine.json
 ~~~
 
+In a checkout of this revision, `arb report mine.json --plan plan.json --format markdown --out summary.md` writes the [release decision for a ticket](../arb_recovery_lab/PRS.md#put-the-decision-in-a-ticket-or-on-a-page), with a [plan](#write-a-plan-from-the-catalog) of the cases you require. `--format html` writes it as a page.
+
 The [example](https://github.com/ankitgoelcmu/agent-recovery-bench/blob/v1.0.0rc3/examples_policy.py) handles recovery and conservatively escalates new requests. Edit `decide(view)` to call your own decision logic. Match the record to `view["target"]`. Choose one action from `view["tools"]` and return exactly these fields.
 
 ~~~python

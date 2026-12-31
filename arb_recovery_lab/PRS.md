@@ -181,6 +181,32 @@ These counters describe the same two payments. Conditional recovery includes onl
 
 Keep the full receipt for the remaining reasons. Use the verification exit code for the CI decision. The explanation contains case IDs and aggregate measurements, so keep the job log private when needed.
 
+### Put the decision in a ticket or on a page
+
+`arb report --format` writes the decision of `release_review` as Markdown for a release ticket or as one self-contained HTML page. Continue in the directory of the v2 walkthrough above, where build A is blocked and build B is its repair:
+
+```bash
+set -eu
+report() {
+  arb report "run-$1" --plan "expected-$1/plan.json" --policy policy-v2.json --build "build-$1" \
+    --format "$2" --out "$3" "${@:4}"
+}
+report a markdown blocked.md || test "$?" = 1
+report b html repaired.html --baseline run-a --baseline-plan expected-a/plan.json --manifest repaired.json
+report b html rebuilt.html --baseline run-a --baseline-plan expected-a/plan.json
+cmp repaired.html rebuilt.html
+```
+
+The last page is the [sample](examples/release_summary.html). Open it in a browser: it has no script and loads nothing, and a keyboard reaches every table that a narrow window cuts. The digests in it change with the version of the grader.
+
+Both formats show the build, the blockers, the evidence gaps, the coverage and the SHA-256 of the plan, the policy, the evidence and the receipt. The last one is the pin of `release_review create` for the same inputs. The exit code is that of the decision. For example, the copy of the unsafe run without one control is `invalid` with exit 2, and still names both verified failures as a blocker beside the missing trial. Inputs that the review refuses give an `invalid` summary that repeats nothing from them.
+
+- **The baseline** is compared only if both runs are verified, are of different builds and have the same cases, seeds, time limit and policy. Otherwise the summary says why not. A case that now passes is no proof of a more reliable build.
+- **`--manifest FILE`** records the SHA-256 of the summary beside those of its inputs. Keep it, or the digest that the command prints, with the ticket or the protected job. Nothing is written into the evidence, and an existing file is never replaced.
+- **A saved report** needs no policy or build ID: `arb report REPORT --plan PLAN --format markdown --out FILE` shows the verdict of [`arb gate`](../docs/VERDICT_CONTRACT.md) for every report that the gate reads.
+
+The build ID, the prompt, the settings and the replies stay out of both formats. In Markdown every value of an input is a code span, so it can neither mention a person nor link anywhere. A list there ends after ten entries, and the page has all of them. The digests show which files were judged, not who made them.
+
 ### Verify the suite and scripted runner offline
 
 From a source checkout, use a fresh directory for two independent builds of the same manifest.
