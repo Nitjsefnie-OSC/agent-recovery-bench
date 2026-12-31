@@ -60,6 +60,8 @@ Parse the complete JSON object and check both values before making a release dec
 
 The contract is additive only when the version is intentionally updated. Consumers should pin the CLI/report versions recorded in the fixture manifest and review a contract change before upgrading.
 
+[Compatibility and deprecation](COMPATIBILITY.md) shows which release reads which report and has an upgrade checklist.
+
 ## Publish a local verdict badge
 
 `arb badge` reads the team's independent plan and the original report through

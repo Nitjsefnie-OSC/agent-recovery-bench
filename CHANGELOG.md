@@ -13,6 +13,7 @@
 - `arb tools check refund_tool.py` checks [your own refund tool for duplicate refunds after a retry](arb_recovery_lab/README.md#check-your-own-refund-tool), one after the other and at the same time, and prints one rule for the agent. This is a local demo with three of the nine checks ([#269](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/269)).
 - The [GitHub Action](docs/ACTION.md) annotates each required case that failed with its reason, at most eight of them, and tells missing or invalid evidence and advisory cases apart ([#244](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/244)).
 - An optional workflow keeps [one pull request comment](docs/ACTION.md#keep-one-comment-on-the-pull-request) with the current verdict, its blockers and a link to the run ([#245](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/245)). Late runs and comments by people are left alone. The action itself posts nothing.
+- [Compatibility and deprecation](docs/COMPATIBILITY.md) lists which release reads which report and drafts a policy for breaking changes, with an upgrade checklist and a sample migration note ([#259](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/259)). No support window is set.
 
 ## 1.0.0rc5 — 2026-12-30
 
