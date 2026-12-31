@@ -328,9 +328,14 @@ async def check(args):
     try:
         async with asyncio.timeout(args.timeout), worker(("--adapter", args.adapter, "--explain")) as agent:
             decision = await ask_agent(agent, view)
-            result = decision["invalid"] if isinstance(decision, dict) else "valid_action"
+            if type(decision) is str and decision in view["actions"]:
+                result = "valid_action"
+            elif decision in (dict(invalid="unknown_action"), dict(invalid="malformed_output")):
+                result = decision["invalid"]
+            else:
+                raise ValueError("not a reply of the bridge")
             if await ask_agent(agent, None) is not None:
-                raise Incomplete("missing end acknowledgement")
+                raise ValueError("more than one reply")
     except TimeoutError:
         result = "timeout"
     except Incomplete as exc:

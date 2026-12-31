@@ -223,6 +223,19 @@ class AgentPair(unittest.TestCase):
                 self.assertNotIn("private-note-7", out)
         self.assertEqual([p.name for p in self.root.iterdir()], ["mine.py"])
 
+    def test_interface_check_takes_no_log_line_for_a_reply(self):
+        path = self.root / "mine.py"
+        for line in ('{"event":"private-note-7"}', '{"invalid":"private-note-7"}', '{"invalid":["private-note-7"]}',
+                     '{"invalid":"unknown_action","event":"private-note-7"}', '"private-note-7"', '["private-note-7"]',
+                     '{"invalid":"unknown_action"}', '"pay"', "null", "7"):
+            with self.subTest(line=line):
+                path.write_text(f"import os\ndef decide(view):\n    os.write(1, {line.encode() + bytes([10])!r})\n"
+                                "    return 'pay'\n", encoding="utf-8")
+                self.assertEqual(self.check("--adapter", path, "--check"),
+                                 "mine interface=malformed_output (return the name of one action as text)\n"
+                                 "This checks the interface only. It says nothing about release safety.\n")
+                self.assertNotIn("private-note-7", self.stderr)
+
     def test_interface_check_takes_no_part_of_a_run(self):
         path = self.root / "mine.py"
         path.write_text("raise RuntimeError('loaded')\n", encoding="utf-8")
