@@ -23,11 +23,12 @@ def capabilities():
     from arb_recovery_lab import report, workflows
     from arb_recovery_lab.examples import agent_pair
     from arb_recovery_lab.scenarios import SUITES as lab_suites
+    from .doctor import is_checkout
 
     root = Path(__file__).resolve().parents[1]
     project = root / 'pyproject.toml'
     revision = None
-    if project.is_file() and (root / 'scripts/check_dist.py').is_file():
+    if is_checkout(root):
         origin = 'source'
         version = tomllib.loads(project.read_text(encoding='utf8'))['project']['version']
         if (root / '.git').exists():
@@ -122,7 +123,8 @@ def parser():
     t.add_argument('--json',action='store_true')
     summary.configure(t)
     sub.add_parser('providers',help='List provider capabilities')
-    sub.add_parser('doctor',help='Check dependencies without contacting a service')
+    from . import doctor
+    doctor.configure(sub.add_parser('doctor',help='Check dependencies without contacting a service'))
     m=sub.add_parser('models',help='Read local Ollama tags')
     m.add_argument('--provider',choices=['ollama'],required=True)
     for cmd in ('resume','replay'):
@@ -175,6 +177,11 @@ def execute(args):
         from arb_recovery_lab import summary
         if summary.wanted(args):
             return summary.execute(args)
+    if cmd == 'doctor':
+        if args.check:
+            from . import doctor
+            return doctor.execute(args)
+        require(not (args.output_dir or args.adapter or args.import_adapter), 'these options need --check')
     if (cmd in ('providers','doctor','models','resume','replay')
         or cmd=='run' and (args.provider is not None or args.config or args.model is not None
             or args.endpoint or args.source or args.run or args.dry_run or args.allow_live

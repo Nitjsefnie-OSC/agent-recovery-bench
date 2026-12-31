@@ -331,6 +331,9 @@ with tempfile.TemporaryDirectory() as folder:
                            'arb_recovery_lab.conformance', cwd=isolated)
         if version_line.strip() != 'arb-release-conformance/1':
             raise SystemExit(f'Unexpected release contract in {label}: {version_line}')
+    checks = run('Setup checks of the clean installation', arb, 'doctor', '--check', cwd=cwd)
+    if checks.split() != 'python ok package ok langgraph absent conformance ok output ok'.split():
+        raise SystemExit('The clean installation has a setup problem')
     for artifact in (wheel, archive):
         print(f'{hashlib.sha256(artifact.read_bytes()).hexdigest()}  {artifact.name}')
 print(f'{archive.name} and {wheel.name} are ready')

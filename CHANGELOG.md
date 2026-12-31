@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `arb doctor --check` [checks a setup offline](SUPPORT.md#check-the-setup-before-the-first-run) before an agent runs and names one fix for each problem ([#237](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/237)). It does not run an adapter unless asked.
 - [Mehul-bisht-0](https://github.com/Mehul-bisht-0) added an optional [Inspect AI adapter](examples/inspect_arb/README.md) for the retained handoff pair ([#137](https://github.com/ankitgoelcmu/agent-recovery-bench/pull/137)). The offline smoke test compares decisions, payments and verdicts with the direct runner and checks incomplete replies.
 - [Hamzaa6296](https://github.com/Hamzaa6296) added a [cancellation report](examples/cancellation_effects.py) that shows extra stock releases and vouchers after retries ([#168](https://github.com/ankitgoelcmu/agent-recovery-bench/pull/168)). It validates the evidence before printing totals.
 - `arb report --format markdown` and `--format html` write [a verified release decision for a ticket or as an offline page](arb_recovery_lab/PRS.md#put-the-decision-in-a-ticket-or-on-a-page): blockers beside evidence gaps, coverage, digests and the changes from a comparable baseline ([#242](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/242), [#243](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/243)).

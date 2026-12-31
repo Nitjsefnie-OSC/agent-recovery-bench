@@ -4,10 +4,31 @@ Stop promotion and keep the original evidence private. Do not disable the requir
 
 | Situation | Where to start |
 |---|---|
-| Installation or setup question | Check the [pilot guide](examples/CI_PILOT.md). For a public question use [reproducible feedback](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/new?template=reproduction.md) with synthetic inputs only. |
+| Installation or setup question | [Check the setup](#check-the-setup-before-the-first-run) and the [pilot guide](examples/CI_PILOT.md). For a public question use [reproducible feedback](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/new?template=reproduction.md) with synthetic inputs only. |
 | Reproducible defect, including an unexpected pass | File a [synthetic bug report](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/new?template=reproduction.md) with the smallest failing case. |
 | Disputed grade | Follow [result corrections](docs/RESULT_CORRECTIONS.md). Cite the rule and the first disputed observation. |
 | Suspected exposure or security issue | Use your organization's private security incident channel. Contain access and involve the security owner. Do not post a public issue, logs or exploit details. |
+
+## Check the setup before the first run
+
+```sh
+arb doctor --check --output-dir . --adapter my_agent.py
+```
+
+This runs offline and contacts no service. It is newer than rc5, so from a checkout use `python -m recovery_bench doctor --check`. Each line has a check ID and a status. A problem comes with one fix. The output holds no paths or environment values.
+
+| Check | What it needs | Fix |
+|---|---|---|
+| `python` | Python 3.12 or later | Create the environment with a supported Python. |
+| `package` | The metadata, and every file as pip recorded it. A checkout has no such record and passes. | Reinstall the approved wheel in a new virtual environment. |
+| `langgraph` | Nothing. The integration is optional, and `absent` is no problem. `advisory` means that only one of its two packages is there, or another version than ARB pins. | `python -m pip install "agent-recovery-bench[langgraph]"` |
+| `conformance` | The [synthetic release contract](docs/TESTING.md) passes. It can take a minute. | Run `python -I -m arb_recovery_lab.conformance` to see the failure, then reinstall. In a checkout leave out `-I`. |
+| `output` | A file can be written to the folder and read back. The file is removed again. | Name an existing folder that you can write to with `--output-dir DIR`. |
+| `adapter` | With `--adapter FILE`, a `.py` file without syntax errors that defines `decide`. Its code does not run. | Correct the file. If it gets `decide` in another way, add `--import-adapter`. |
+
+`--import-adapter` runs the top level of the file in a separate `python -I` process and stops it after ten seconds. That process is no sandbox. Use it only for code you trust.
+
+Exit 0 means a healthy setup, 1 advice only and 2 at least one broken check. These are diagnostics. They say nothing about whether a build or an adapter is safe to release. Only `arb gate` with a reviewed plan does.
 
 ## Recheck the decision
 
