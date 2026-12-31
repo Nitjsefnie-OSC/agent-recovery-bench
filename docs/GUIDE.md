@@ -291,6 +291,88 @@ exit "$status"
 
 At seed 42 this produces 128 tests with 96 failures (72 masked failures and 24 duplicate effects) and exits 1. Each test identifies the policy, suite and case. The exporter validates the saved report before creating the file, refuses to overwrite it and includes only short failure reasons. Raw evidence stays in the JSON report.
 
+### Export failures as SARIF
+
+For a viewer that reads [SARIF 2.1.0](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), [examples/sarif_report.py](../examples/sarif_report.py) exports the required failures of any report that `arb gate` accepts. It works offline and uploads nothing.
+
+~~~sh
+work="$(mktemp -d)"
+python -m recovery_bench plan --workflow refund --suite combined --out "$work/plan.json"
+python -m recovery_bench run --workflow refund --suite combined --policy blind-retry --out "$work/cases.json"
+python -m examples.sarif_report --plan "$work/plan.json" "$work/cases.json" "$work/arb.sarif"
+~~~
+
+It exits 1, as the gate does, and prints `ARB fail: 12 findings, 12 without a location, 0 missing cases.`
+
+- **Findings.** One for each required case that failed and each reason of the grader. The rule ID, such as `arb/duplicate-effect`, comes from the reason alone and stays the same across builds. Optional failures are left out. A finding is a recovery failure on synthetic evidence, not by itself a security vulnerability, so no rule has a security tag or severity.
+- **Gaps.** A missing required case is a notification of the run, with `executionSuccessful: false` and exit 2. It is never a finding. Evidence that does not verify writes no file.
+- **Locations.** A finding has none unless you map its case to a line. Nothing is guessed. Save the mapping beside the plan and pass it with `--sources sources.json --root <source tree>`:
+
+~~~json
+{
+  "schema": "arb-sources/1",
+  "cases": {
+    "refund/combined/full/withheld/done/append": {"path": "agent/refund.py", "line": 42}
+  }
+}
+~~~
+
+Each case must be a required one, and each path a file below the root that has the line. Otherwise nothing is written. The file holds no traces, local paths, or agent, policy and build labels.
+
+**To show the findings in GitHub code scanning**, map every required case, since GitHub [displays only results with a location](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support#result-object). Then add an upload to [the workflow of the action](ACTION.md). It is a job of its own, so that the adapter never runs with a token that can write. In the job `recovery`, give the job this output and add these steps at the end:
+
+~~~yaml
+    outputs:
+      verdict: ${{ steps.recovery.outputs.verdict }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        if: always()
+        with:
+          path: source
+          persist-credentials: false
+      - name: Export the failures
+        if: always() && contains(fromJSON('["pass", "fail"]'), steps.recovery.outputs.verdict)
+        working-directory: arb
+        run: |
+          python -m examples.sarif_report --plan "$RUNNER_TEMP/plan.json" \
+            --sources ../source/sources.json --root ../source \
+            "$RUNNER_TEMP/candidate.json" "$RUNNER_TEMP/arb.sarif" || [ "$?" -eq 1 ]
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && contains(fromJSON('["pass", "fail"]'), steps.recovery.outputs.verdict)
+        with:
+          name: arb-sarif
+          path: ${{ runner.temp }}/arb.sarif
+          retention-days: 1
+~~~
+
+and beside it:
+
+~~~yaml
+  code-scanning:
+    needs: recovery
+    # Skip a fork, whose token is read-only, and an invalid run, which would close the alerts of the cases it lacks.
+    if: >-
+      !cancelled() &&
+      contains(fromJSON('["pass", "fail"]'), needs.recovery.outputs.verdict) &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: arb-sarif
+          path: sarif
+      - uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c
+        with:
+          sarif_file: sarif/arb.sarif
+          category: agent-recovery-bench
+~~~
+
+Run `python -m unittest tests.test_sarif_report` from a checkout to reproduce these outcomes offline.
+
 ### Count the room nights a retry consumed
 
 Run the [hotel example](../examples/hotel.py) from the repository root with fresh output paths.

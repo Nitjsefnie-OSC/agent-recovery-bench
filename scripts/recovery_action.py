@@ -29,6 +29,13 @@ def missing_text(cases):
     return 'Missing required cases: ' + names(cases)
 
 
+def failure_reasons(requirements, report):
+    """The grader's reason for each failing case of a verified report."""
+    if 'schema' in requirements:
+        return violations(report)
+    return {row['case']: failure_reason(row['scores']) for row in report['results'][0]['rows']}
+
+
 def annotation(kind, title, text):
     """One workflow command, escaped as in the Actions toolkit."""
     def escape(value):
@@ -76,10 +83,7 @@ def evaluate():
         return 2, [], []
 
     failed = expected['failed']
-    if recovery:
-        reasons = violations(report)
-    else:
-        reasons = {row['case']: failure_reason(row['scores']) for row in report['results'][0]['rows']}
+    reasons = failure_reasons(requirements, report)
     required = set(requirements['required_cases'])
     optional = sum(bool(reason) for case, reason in reasons.items() if case not in required)
     notes = annotations(missing, failed, reasons, optional)

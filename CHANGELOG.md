@@ -8,6 +8,7 @@
 - [Hamzaa6296](https://github.com/Hamzaa6296) added a [cancellation report](examples/cancellation_effects.py) that shows extra stock releases and vouchers after retries ([#168](https://github.com/ankitgoelcmu/agent-recovery-bench/pull/168)). It validates the evidence before printing totals.
 - [Nitjsefnie](https://github.com/Nitjsefnie) added [Markdown and HTML release summaries](arb_recovery_lab/PRS.md#put-the-decision-in-a-ticket-or-on-a-page) with `arb report --format markdown` and `--format html` ([#250](https://github.com/ankitgoelcmu/agent-recovery-bench/pull/250)). The summaries show blockers, evidence gaps, coverage, digests and changes from a comparable baseline (#242, #243).
 - [SuNeK9](https://github.com/SuNeK9) added [offline SVG verdict badges](docs/VERDICT_CONTRACT.md#publish-a-local-verdict-badge) with `arb badge` ([#249](https://github.com/ankitgoelcmu/agent-recovery-bench/pull/249)).
+- `python -m examples.sarif_report` exports verified required failures as [SARIF 2.1.0](docs/GUIDE.md#export-failures-as-sarif), offline ([#248](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/248)). A finding has a location only from an explicit mapping, and a missing case is never a finding.
 - The [GitHub Action](docs/ACTION.md) annotates each required case that failed with its reason, at most eight of them, and tells missing or invalid evidence and advisory cases apart ([#244](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/244)).
 
 ## 1.0.0rc5 — 2026-12-30
