@@ -176,7 +176,7 @@ To check your own tool, write one Python file for a system that cannot move real
 |---:|---|---|
 | 0 | T01, T03 and T06 are OK, and both untested checks have an explanation | Repeat with the same key |
 | 1 | A verified risk, also beside a check that could not run | Ask a person |
-| 2 | The run cannot be trusted: a failed control refund, a tool that stops, a live key, no consent | Ask a person |
+| 2 | The run cannot be trusted: a control refund that fails or reads differently at the end, a tool that stops, a live key, no consent | Ask a person |
 | 3 | Not enough evidence. An explanation is missing | Look first |
 | 3 | Not enough evidence. Fewer than 5 of 5 trials overlapped, or a refund stayed pending | Ask a person |
 

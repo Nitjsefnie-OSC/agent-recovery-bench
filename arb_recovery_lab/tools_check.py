@@ -182,7 +182,7 @@ def judge(case):
     keys, effects, calls = sorted(set(case["keys"])), case["effects"], case["calls"]
     replies = [call["reply"] for call in calls]
     if effects is None:
-        return "unusable", "effects gave no usable list"
+        return "unusable", "effects gave no list that can be trusted"
     refunds = [row for row in effects if row["kind"] == "refund"]
     unanswered = not {"failed", "timeout"}.isdisjoint(replies) or len(replies) < len(case["keys"])
     if len(refunds) > len(keys):
@@ -248,10 +248,10 @@ def after_lookup(found, first_ended=False, bounded=True):
     return "Resend with the same key."
 
 
-def agent_rule(results, facts):
+def agent_rule(results, facts, stopped=None):
     """The one rule for the tool description, and its short name."""
     lost = "If a refund call times out or its reply is lost"
-    if any(row["status"] != "ok" for row in results):
+    if stopped or any(row["status"] != "ok" for row in results):
         return "ask a person", f"{lost}, stop and ask a person. Do not resend it."
     if len(facts["safe_because"]) == len(HOOKS):
         return "repeat with the same key", (
@@ -281,7 +281,7 @@ def exit_code(results, stopped, facts):
 
 def observe(tool, run):
     """Play the plan. Return each order that was started, and why the run stopped early."""
-    cases, stopped = [], None
+    cases, stopped, verified = [], None, None
     try:
         for number, (check, keys, together) in enumerate(PLAN):
             order = f"arb-{run}-{number}-{check}"
@@ -290,7 +290,7 @@ def observe(tool, run):
             cases.append(case)
             play(tool, case, together)
             if check == "control":
-                case["effects"] = ledger(tool, order)
+                verified = case["effects"] = ledger(tool, order)
                 status, reason = judge(case)
                 if status != "ok":
                     raise Miscounted(f"one control refund did not count as one: {reason}")
@@ -302,22 +302,41 @@ def observe(tool, run):
         stopped = str(exc)
     except KeyboardInterrupt:
         stopped = "interrupted"
-    # Count last, so that a refund that arrives late still counts.
+    # Count last, so that a refund that arrives late still counts. The control comes after all others.
     for case in cases:
+        case["effects"] = None
+    for case in cases[1:] + cases[:1]:
         try:
             case["effects"] = ledger(tool, case["order"])
         except Unusable as exc:
-            case["effects"] = None
             stopped = stopped or str(exc)
         except KeyboardInterrupt:
             stopped = "interrupted"
             break
+    if verified is not None and facts_of(cases[0]["effects"]) != facts_of(verified):
+        reason = distrust(cases)
+        stopped = "; ".join(filter(None, (stopped, f"the control refund was not the same at the end: {reason}")))
     return cases, stopped
+
+
+def facts_of(effects):
+    return effects and [[row[name] for name in ("id", "kind", "key", "cents")] for row in effects]
+
+
+def distrust(cases):
+    """Drop each count that the ledger no longer proves, and return what the control shows now."""
+    reason = judge(cases[0])[1] or "it has another id"
+    for case in cases:
+        status, found = judge(case)
+        # A risk stays when its own rows prove it and the control does not show the same fault.
+        if status != "risk" or found in (reason, "a refund is missing"):
+            case["effects"] = None
+    return reason
 
 
 def evaluate(cases, stopped, facts):
     results = [result(check, [case for case in cases if case["check"] == check]) for check in CHECKS]
-    name, rule = agent_rule(results, facts)
+    name, rule = agent_rule(results, facts, stopped)
     counts = [count(case) for case in cases]
     return dict(
         schema=SCHEMA, date=datetime.now(UTC).isoformat(timespec="seconds"),

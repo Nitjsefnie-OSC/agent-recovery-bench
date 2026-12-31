@@ -257,6 +257,62 @@ def refund(key, order, cents):
         self.assertEqual(set(self.statuses(evidence).values()), {"unusable"})
         self.assertIsNone(evidence["actual_refunds"])
 
+    def test_a_control_that_changes_later_ends_the_trust_in_the_run(self):
+        """The control counts once, and its last read differs. What the ledger did to it can have hit every order."""
+        ends = {
+            "missing": "[]",
+            "unreadable": "[dict(id=None)]",
+            "raises": "[][0]",
+            "another id": "[dict(good[0], id=99)]",
+            "another key": "[dict(good[0], key='k')]",
+            "another amount": "[dict(good[0], cents=400)]",
+            "reversed": "good + [dict(good[0], id=99, kind='reversal')]",
+            "refunded again": "good + [dict(good[0], id=99)]",
+        }
+        twice = """
+def refund(key, order, cents):
+    add(key, order, cents)
+    return "done"
+"""
+        for name, end in ends.items():
+            change = f"""
+def effects(order):
+    good = [row for ref, row in rows if ref == order]
+    last = len(seen) == 8 and all(seen[ref] == 2 for ref in seen if "control" not in ref)
+    return {end} if last and "control" in order else good
+"""
+            with self.subTest(name):
+                code, printed, evidence = self.tool(change)
+                self.assertEqual(code, 2, printed)
+                self.assertIn("control", evidence["stopped"])
+                self.assertEqual(set(self.statuses(evidence).values()), {"unusable"})
+                self.assertIsNone(evidence["actual_refunds"])
+                self.assertEqual(evidence["agent_rule"]["name"], "ask a person")
+            with self.subTest(name, tool="refunds twice"):
+                code, printed, evidence = self.tool(change + twice)
+                # A second refund of the control is the same fault, so the duplicates are no proof beside it.
+                risk = "unusable" if name == "refunded again" else "risk"
+                self.assertEqual(self.statuses(evidence), dict(T01=risk, T03="unusable", T06=risk), printed)
+                self.assertEqual(code, 2 if risk == "unusable" else 1, printed)
+                self.assertIn("control", evidence["stopped"])
+                self.assertIsNone(evidence["actual_refunds"])
+                self.assertEqual(evidence["agent_rule"]["name"], "ask a person")
+
+    def test_a_ledger_that_loses_refunds_does_not_prove_that_one_is_missing(self):
+        code, printed, evidence = self.tool("""
+def effects(order):
+    late = len(seen) == 8 and all(seen[ref] == 2 for ref in seen if "control" not in ref)
+    return [] if late else [row for ref, row in rows if ref == order]
+""")
+        self.assertEqual(code, 2, printed)
+        self.assertEqual(set(self.statuses(evidence).values()), {"unusable"}, printed)
+
+    def test_no_run_that_stopped_gives_retry_advice(self):
+        ok = [dict(status="ok")] * 3
+        facts = dict(safe_because=BOTH, key_lasts="1 day")
+        self.assertEqual(tools_check.agent_rule(ok, facts)[0], "repeat with the same key")
+        self.assertEqual(tools_check.agent_rule(ok, facts, "interrupted")[0], "ask a person")
+
     def test_a_call_that_hangs_ends_the_run(self):
         with patch.object(tools_check, "TIMEOUT", 0.2):
             code, printed, evidence = self.tool("""
