@@ -1,6 +1,6 @@
 # Review a release offline
 
-These are three independent examples. The policy and comparison use invented inputs. Neither consumes live scorecards. The manifest example verifies a real simulator report. No example changes the ARB gate or deploys a build.
+These are independent examples. The policies and the comparison use invented inputs. Neither consumes live scorecards. The manifest example verifies a real simulator report. No example changes the ARB gate or deploys a build.
 
 ## Separate policy from grading
 
@@ -9,6 +9,18 @@ Run `python -m examples.scorecard_policy` in a source checkout. Expect allow, bl
 In this illustrative summary format, a strict pass means all eligible independent trials passed. The trusted producer checks coverage, trial eligibility and independence before creating a row. Each mandatory row needs at least 20 trials and a two-sided 95% Wilson lower bound of at least 0.95 for single-trial success. Even 20/20 is insufficient. Here allowed loss is measured from perfect success. A historical comparison is separate. These thresholds illustrate one team's choice.
 
 Missing mandatory evidence is invalid. Strict failures and excess effects block regardless of averages. Nonrequired strict outcomes are advisory. Safety limits cover all rows. Costs use US cents and remain unknown if missing. Only a verified pass can allow release.
+
+## Start from a policy for your industry
+
+`python -m examples.policy_gallery` prints the decision of an example policy for clean evidence, for a second payout and for a missing case. Expect allow, block and block.
+
+| Template | Required case | Prohibited effects | Unavailable |
+|---|---|---|---|
+| [Banking](policy-gallery/banking.json) 1.0.0 | `expense` | Second payout (count), payout without an approval (count), money beyond the approved amount (US cents) | Fees, sanctions checks |
+
+Each result holds the template, its version and the policy digest, and it can be replayed with `verify()`. A file that differs from the pinned digest is refused, also when it is stricter. To adapt a template, copy it, have the change reviewed and pin the new digest under your own name and version.
+
+`observed` is what the evidence shows for an effect. It is `null` if the evidence is invalid, never 0. `unavailable` names what this summary format cannot show, so a pass says nothing about it. The thresholds are one example, and no template stands for a regulatory approval.
 
 ## Verify a refund report
 

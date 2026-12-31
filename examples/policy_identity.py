@@ -22,7 +22,11 @@ def decision(template, version, evidence, *, build, plan):
     minimum, pin = REGISTRY[template, version]
     baseline = decode(POLICY.read_text(encoding="utf-8"))
     require(digest(baseline) == REGISTRY["strict-refund", "1.0.0"][1], "baseline mismatch")
-    policy = dict(baseline, minimum=minimum)
+    return record(template, version, dict(baseline, minimum=minimum), pin, evidence, build=build, plan=plan)
+
+
+def record(template, version, policy, pin, evidence, *, build, plan):
+    """Decide with a resolved policy that has to match its reviewed digest."""
     require(digest(policy) == pin, "resolved policy mismatch")
     result = decide(json.dumps(policy), evidence, expected_build=build, expected_plan=plan)
     require(result["policy_sha256"] == pin, "policy mismatch")
