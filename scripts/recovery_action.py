@@ -25,6 +25,10 @@ def names(cases):
     return first + (f' and {len(cases) - 5} more' if len(cases) > 5 else '')
 
 
+def missing_text(cases):
+    return 'Missing required cases: ' + names(cases)
+
+
 def annotation(kind, title, text):
     """One workflow command, escaped as in the Actions toolkit."""
     def escape(value):
@@ -33,13 +37,17 @@ def annotation(kind, title, text):
     return f'::{kind} title={title}::{escape(text)}'
 
 
-def annotations(failed, reasons, optional):
-    """One error for each verified required failure, and one notice for all optional ones."""
+def annotations(missing, failed, reasons, optional):
+    """The missing evidence, one error for each verified required failure, and one notice for all optional ones."""
     # GitHub shows ten errors for a step and hides the rest. The last log line is one of them.
-    notes = [annotation('error', 'ARB failed case', f'{case}: {reasons[case]}') for case in failed[:8]]
-    if len(failed) > 8:
+    shown = 7 if missing else 8
+    notes = [annotation('error', 'ARB missing evidence', missing_text(missing))] if missing else []
+    notes += [annotation('error', 'ARB failed case', f'{case}: {reasons[case]}') for case in failed[:shown]]
+    if len(failed) > shown:
+        # An invalid run writes no JUnit file.
         notes.append(annotation('error', 'ARB more failed cases',
-                                f'More required cases that failed: {len(failed) - 8}. See the local JUnit XML.'))
+                                f'More required cases that failed: {len(failed) - shown}.'
+                                + ('' if missing else ' See the local JUnit XML.')))
     if optional:
         notes.append(annotation('notice', 'ARB advisory cases',
                                 f'Optional cases that failed: {optional}. They do not change the verdict.'))
@@ -63,21 +71,26 @@ def evaluate():
     report = read(candidate)
     code, expected = check(requirements, report)
     same([proc.returncode, verdict], [code, expected], 'inconsistent gate result')
-    if code == 2:
-        missing = expected.get('missing', [])
-        if not missing:
-            return 2, [], []
-        text = 'Missing required cases: ' + names(missing)
-        return 2, [text], [annotation('error', 'ARB missing evidence', text)]
+    missing = expected.get('missing', [])
+    if code == 2 and not missing:
+        return 2, [], []
 
     failed = expected['failed']
     if recovery:
         reasons = violations(report)
     else:
         reasons = {row['case']: failure_reason(row['scores']) for row in report['results'][0]['rows']}
+    required = set(requirements['required_cases'])
+    optional = sum(bool(reason) for case, reason in reasons.items() if case not in required)
+    notes = annotations(missing, failed, reasons, optional)
+    blockers = [f"- `{case}` · {reasons[case]}" for case in failed[:5]]
+    if missing:
+        # The run stays invalid. What it did verify still helps the reviewer.
+        found = [f'Verified failures: {len(failed)}.', *blockers] if failed else []
+        return 2, [missing_text(missing), *found], notes
     lines = [f"Required: {expected['required']}. Failed: {len(failed)}."]
     if failed:
-        lines.extend(f"- `{case}` · {reasons[case]}" for case in failed[:5])
+        lines.extend(blockers)
         if len(failed) > 5:
             lines.append('See the remaining failures in local JUnit XML.')
     else:
@@ -92,14 +105,12 @@ def evaluate():
     # Keep optional failures advisory in both the summary and the test runner.
     tree = recovery_junit(requirements, report) if recovery else junit_report(report)
     suite = tree.getroot()
-    required = set(requirements['required_cases'])
     suite[:] = [test for test in suite if test.get('name') in required]
     suite.set('tests', str(len(suite)))
     suite.set('failures', str(len(failed)))
     with Path(os.environ['ARB_JUNIT']).open('xb') as out:
         tree.write(out, encoding='utf-8', xml_declaration=True)
-    optional = sum(bool(reason) for case, reason in reasons.items() if case not in required)
-    return code, lines, annotations(failed, reasons, optional)
+    return code, lines, notes
 
 
 def append(key, text):

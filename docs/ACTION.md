@@ -52,8 +52,8 @@ The run page also shows annotations, for all formats:
 
 | Annotation | When | Text |
 |---|---|---|
-| Error `ARB failed case` | A verified required case fails, in one or more trials | The case and the grader's reason, for at most eight cases. One more line counts the rest |
-| Error `ARB missing evidence` | A verified rc3 report lacks a required case | The missing cases, not a failure |
+| Error `ARB failed case` | A verified required case fails, in one or more trials | The case and the grader's reason, for at most eight cases, or seven beside missing evidence. One more line counts the rest |
+| Error `ARB missing evidence` | A verified rc3 report lacks a required case | The missing cases. A required case that did run and failed keeps its own error. The verdict stays `invalid` |
 | Error `ARB invalid run` | The evidence, the plan or the comparison is not valid. An incomplete AGENT, Lab or workflow report counts here | What to check. It names no case |
 | Notice `ARB advisory cases` | Optional cases fail | Their number. The verdict does not change |
 

@@ -22,6 +22,7 @@ from tests import test_gate_lab as saved
 
 REQUIRED = 'refund/combined/full/withheld/done/append'
 VISIBLE = 'refund/combined/full/visible/done/append'
+ABSENT = 'refund/blackout/live/visible/done/suppress'
 MARKER = 'PRIVATE_MARKER'
 
 
@@ -51,7 +52,7 @@ class RecoveryAction(unittest.TestCase):
         path.write_text(json.dumps(data), encoding='utf8')
         return path
 
-    def invoke(self, code, baseline=None, stub=None):
+    def invoke(self, code, baseline=None, stub=None, failures=None):
         env = dict(ARB_PLAN=str(self.plan), ARB_CANDIDATE=str(self.candidate),
                    ARB_BASELINE=str(self.save('baseline.json', baseline)) if baseline else '',
                    ARB_JUNIT=str(self.junit), GITHUB_STEP_SUMMARY=str(self.summary),
@@ -86,7 +87,7 @@ class RecoveryAction(unittest.TestCase):
         *self.notes, last = log.splitlines()
         self.assertEqual(last, ('ARB pass', '::error::ARB failed case', '::error::ARB invalid run')[code])
         failed = [note for note in self.notes if note.startswith('::error title=ARB failed case::')]
-        self.assertEqual(bool(failed), code == 1)
+        self.assertEqual(bool(failed), code == 1 if failures is None else failures)
         return summary
 
     def test_pass_from_consumer_directory(self):
@@ -286,6 +287,34 @@ class RecoveryAction(unittest.TestCase):
         self.check_saved(dict(saved.LAB, policy='blind-retry'), self.core, 2)
         self.assertEqual(self.notes, [
             '::error title=ARB invalid run::Check the plan, evidence, comparison and output destination.'])
+
+    def test_a_verified_failure_shows_beside_missing_evidence(self):
+        required = [REQUIRED, ABSENT]
+        self.save('plan.json', dict(seed=42, versions=VERSIONS, required_cases=required))
+        self.save('candidate.json', self.retry)
+        summary = self.invoke(2, failures=True)
+        self.assertEqual(self.notes, [
+            f'::error title=ARB missing evidence::Missing required cases: `{ABSENT}`',
+            f'::error title=ARB failed case::{REQUIRED}: Duplicate effect',
+            '::notice title=ARB advisory cases::Optional cases that failed: 11. They do not change the verdict.'])
+        self.assertIn(f'- `{REQUIRED}` · Duplicate effect', summary)
+
+    def test_missing_evidence_keeps_ten_errors(self):
+        failed = [row['case'] for row in self.retry['results'][0]['rows']
+                  if not row['scores'].get('recovery_success', row['scores']['correct_first_action'])]
+        for count in (7, 8, 12):
+            with self.subTest(count=count):
+                self.summary.unlink(missing_ok=True)
+                self.output.unlink(missing_ok=True)
+                self.save('plan.json', dict(seed=42, versions=VERSIONS, required_cases=[*failed[:count], ABSENT]))
+                self.save('candidate.json', self.retry)
+                summary = self.invoke(2, failures=True)
+                errors = [note for note in self.notes if note.startswith('::error')]
+                # The closing line is an error too. No JUnit file exists for an invalid run.
+                self.assertLessEqual(len(errors) + 1, 10)
+                self.assertNotIn('JUnit', ''.join(self.notes) + summary)
+                self.assertEqual(errors[8:], [] if count == 7 else [
+                    f'::error title=ARB more failed cases::More required cases that failed: {count - 7}.'])
 
     def test_clean_run_has_no_annotation(self):
         self.save('candidate.json', self.reference)
