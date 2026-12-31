@@ -14,7 +14,7 @@ from urllib.parse import quote
 from recovery_bench import gate
 from recovery_bench.reporting import read
 from recovery_bench.validation import require
-from scripts.recovery_action import failure_reasons
+from scripts.recovery_action import failure_reasons, names
 
 SCHEMA = 'https://json.schemastore.org/sarif-2.1.0.json'
 HOME = 'https://github.com/ankitgoelcmu/agent-recovery-bench'
@@ -82,6 +82,8 @@ def main():
     parser.add_argument('--plan', type=Path, required=True, help='team-owned JSON release plan')
     parser.add_argument('--sources', type=Path, help='JSON mapping from required cases to source lines')
     parser.add_argument('--root', type=Path, default=Path(), help='the source tree of the mapping (default: here)')
+    parser.add_argument('--require-sources', action='store_true',
+                        help='write nothing unless every required case has a source line')
     parser.add_argument('report', type=Path, help='ARB JSON report')
     parser.add_argument('output', type=Path, help='new SARIF file')
     args = parser.parse_args()
@@ -95,6 +97,9 @@ def main():
         parser.error('the source mapping cannot be read')
     except ValueError as exc:
         parser.error(str(exc))
+    unplaced = [case for case in plan['required_cases'] if case not in places]
+    if args.require_sources and unplaced:
+        parser.error('required cases without a source line: ' + names(unplaced))
     reasons = failure_reasons(plan, read(args.report)) if result['failed'] else {}
     findings = [(case, reason) for case in result['failed'] for reason in reasons[case].split(', ')]
     text = json.dumps(sarif(result['missing'], findings, places), indent=2) + '\n'

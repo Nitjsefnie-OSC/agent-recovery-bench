@@ -317,13 +317,13 @@ It exits 1, as the gate does, and prints `ARB fail: 12 findings, 12 without a lo
 }
 ~~~
 
-Each case must be a required one, and each path a file below the root that has the line. Otherwise nothing is written. The file holds no traces, local paths, or agent, policy and build labels.
+Each case must be a required one, and each path a file below the root that has the line. Otherwise nothing is written. The file holds no traces, local paths, or agent, policy and build labels. With `--require-sources`, nothing is written either while a required case has no line, whether it passes or fails.
 
-**To show the findings in GitHub code scanning**, map every required case, since GitHub [displays only results with a location](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support#result-object). Then add an upload to [the workflow of the action](ACTION.md). It is a job of its own, so that the adapter never runs with a token that can write. In the job `recovery`, give the job this output and add these steps at the end:
+**To show the findings in GitHub code scanning**, map every required case, since GitHub [displays only results with a location](https://docs.github.com/en/code-security/reference/code-scanning/sarif-files/sarif-support#result-object). The export below requires that. With an incomplete mapping its step fails, and nothing is uploaded. A clean run uploads a file without findings, which closes the earlier alerts. Then add an upload to [the workflow of the action](ACTION.md). It is a job of its own, so that the adapter never runs with a token that can write. In the job `recovery`, give the job this output and add these steps at the end:
 
 ~~~yaml
     outputs:
-      verdict: ${{ steps.recovery.outputs.verdict }}
+      sarif: ${{ steps.sarif.outcome }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         if: always()
@@ -331,14 +331,15 @@ Each case must be a required one, and each path a file below the root that has t
           path: source
           persist-credentials: false
       - name: Export the failures
+        id: sarif
         if: always() && contains(fromJSON('["pass", "fail"]'), steps.recovery.outputs.verdict)
         working-directory: arb
         run: |
           python -m examples.sarif_report --plan "$RUNNER_TEMP/plan.json" \
-            --sources ../source/sources.json --root ../source \
+            --require-sources --sources ../source/sources.json --root ../source \
             "$RUNNER_TEMP/candidate.json" "$RUNNER_TEMP/arb.sarif" || [ "$?" -eq 1 ]
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always() && contains(fromJSON('["pass", "fail"]'), steps.recovery.outputs.verdict)
+        if: always() && steps.sarif.outcome == 'success'
         with:
           name: arb-sarif
           path: ${{ runner.temp }}/arb.sarif
@@ -350,10 +351,10 @@ and beside it:
 ~~~yaml
   code-scanning:
     needs: recovery
-    # Skip a fork, whose token is read-only, and an invalid run, which would close the alerts of the cases it lacks.
+    # Skip a fork, whose token is read-only, and a run without an export: an invalid one would close the alerts of the cases it lacks.
     if: >-
       !cancelled() &&
-      contains(fromJSON('["pass", "fail"]'), needs.recovery.outputs.verdict) &&
+      needs.recovery.outputs.sarif == 'success' &&
       (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10

@@ -2,9 +2,11 @@
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from textwrap import dedent
 import unittest
 
 from arb_recovery_lab import report as lab
@@ -112,6 +114,54 @@ class Sarif(unittest.TestCase):
         self.assertEqual([first, second], plain)
         self.assertNotEqual(*(r['partialFingerprints']['primaryLocationLineHash'] for r in plain))
         self.assertEqual(len(only['tool']['driver']['rules']), 1)
+
+    def strict(self, code, *cases, name):
+        entry = dict(path='agent code/refund.py', line=2)
+        self.save('sources.json', dict(schema='arb-sources/1', cases=dict.fromkeys(cases, entry)))
+        return self.export(code, '--require-sources', '--sources', self.work / 'sources.json', '--root', self.root, name=name)
+
+    def test_required_sources_are_complete_or_nothing_is_written(self):
+        self.plan(WITHHELD, OTHER)
+        # A clean run is refused too, before a failure needs the missing line.
+        for report in (self.retry, self.reference):
+            self.save('report.json', report)
+            self.assertIsNone(self.export(2, '--require-sources')[1])
+            for cases in ((), (WITHHELD,)):
+                with self.subTest(cases):
+                    self.assertIsNone(self.strict(2, *cases, name='partial.sarif')[1])
+        said, text = self.strict(0, WITHHELD, OTHER, name='clean.sarif')
+        self.assertEqual(json.loads(text)['runs'][0]['results'], [])
+        self.save('report.json', self.retry)
+        said, text = self.strict(1, WITHHELD, OTHER, name='failed.sarif')
+        self.assertEqual(said, 'ARB fail: 2 findings, 0 without a location, 0 missing cases.\n')
+        self.assertTrue(all(result['locations'] for result in json.loads(text)['runs'][0]['results']))
+
+    @unittest.skipIf(os.name == 'nt', 'the step of the guide runs in bash')
+    def test_the_upload_step_of_the_guide_publishes_only_a_complete_mapping(self):
+        guide = (ROOT / 'docs/GUIDE.md').read_text(encoding='utf-8')
+        [step] = re.findall(r'- name: Export the failures\n.*?run: \|\n(.*?)\n      - ', guide, re.S)
+        python = self.work / 'python'
+        python.write_text(f'#!/bin/sh\nexec "{sys.executable}" -B "$@"\n', encoding='utf-8')
+        python.chmod(0o755)
+        (self.work / 'report.json').rename(self.work / 'candidate.json')
+        self.plan(WITHHELD, OTHER)
+        entry = dict(path='agent code/refund.py', line=2)
+        env = {**os.environ, 'PATH': f"{self.work}{os.pathsep}{os.environ['PATH']}", 'RUNNER_TEMP': str(self.work)}
+        for report, cases, findings in (
+                (self.retry, (), None), (self.retry, (WITHHELD,), None),
+                (self.retry, (WITHHELD, OTHER), 2), (self.reference, (WITHHELD, OTHER), 0)):
+            with self.subTest(cases=cases, findings=findings):
+                self.save('candidate.json', report)
+                (self.root / 'sources.json').write_text(json.dumps(
+                    dict(schema='arb-sources/1', cases=dict.fromkeys(cases, entry))), encoding='utf-8')
+                script = dedent(step).replace('../source', '"$RUNNER_TEMP/src"')
+                done = subprocess.run(['bash', '-e', '-c', script], cwd=ROOT, env=env,
+                                      capture_output=True, text=True, timeout=40)
+                out = self.work / 'arb.sarif'
+                self.assertEqual((done.returncode == 0, out.exists()), (findings is not None,) * 2, done.stderr)
+                if out.exists():
+                    self.assertEqual(len(json.loads(out.read_text(encoding='utf-8'))['runs'][0]['results']), findings)
+                    out.unlink()
 
     def test_an_unsafe_or_wrong_source_writes_nothing(self):
         self.plan(WITHHELD)
