@@ -115,19 +115,30 @@ def explain(data):
            f"Decision time {latency} ({d['calls_measured']}/{calls} calls)")
 
 
-def review(args):
-    root = args.directory.resolve(strict=True)
-    require(root.is_dir() and not args.directory.is_symlink(), "Invalid evidence root")
-    for path in (args.plan, args.policy, args.receipt):
+def evidence_root(directory, plan, *trusted):
+    """The run folder, once the reviewer's own files are known to be outside of it."""
+    root = directory.resolve(strict=True)
+    require(root.is_dir() and not directory.is_symlink(), "Invalid evidence root")
+    for path in (plan, *trusted):
         require(not path.resolve().is_relative_to(root), "Keep trusted inputs outside the run")
     if (root / "plan.json").exists():
-        require(not args.plan.samefile(root / "plan.json"), "Independent plan required")
+        require(not plan.samefile(root / "plan.json"), "Independent plan required")
+    return root
+
+
+def encode(data):
+    """The bytes of a receipt. Their SHA-256 is its pin."""
+    return (report.dump(data) + "\n").encode()
+
+
+def review(args):
+    root = evidence_root(args.directory, args.plan, args.policy, args.receipt)
     measured = None
     if args.measurements is not None:
         require(not args.measurements.resolve().is_relative_to(root), "Independent measurements required")
         measured = prs.read(args.measurements)
     data = rebuild(root, prs.read(args.plan), prs.read(args.policy), args.build, measured)
-    raw = (report.dump(data) + "\n").encode()
+    raw = encode(data)
     pin = sha256(raw).hexdigest()
     if args.mode == "create":
         require(args.pin is None, "Unexpected pin")

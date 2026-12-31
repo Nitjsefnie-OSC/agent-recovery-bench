@@ -101,7 +101,8 @@ def summarize(folder, plan, measurements=None):
 
 def table(head, rows):
     titles = "".join(f'<th scope="col">{escape(title)}</th>' for title in head)
-    yield f'<div class="table"><table>\n<thead><tr>{titles}</tr></thead>\n<tbody>'
+    # A keyboard can scroll what a narrow window cuts.
+    yield f'<div class="table" tabindex="0"><table>\n<thead><tr>{titles}</tr></thead>\n<tbody>'
     for first, *rest in rows:
         cells = "".join(f"<td>{escape(str(value))}</td>" for value in rest)
         yield f'<tr><th scope="row">{escape(str(first))}</th>{cells}</tr>'
@@ -192,7 +193,11 @@ def render(data, revision):
     )
     return "\n".join(
         [
-            HEAD,
+            head(
+                "Results of one run",
+                "Results of one saved run",
+                "Synthetic cases of Agent Recovery Bench, replayed offline. No money moved.",
+            ),
             f'<p class="label {label.lower()}"><strong>{label}.</strong> {escape(about)}</p>',
             "<h2>Results by domain</h2>",
             f"<p>Recovery cases: {recovery}. Controls that restore the lost reply: {len(cases) - recovery}. "
@@ -229,14 +234,19 @@ def render(data, revision):
     )
 
 
+def head(title, heading, intro):
+    """The start of a page without a script or an external asset, up to its first section."""
+    return f"{HEAD}<title>Agent Recovery Bench · {escape(title)}</title>\n{STYLE}<h1>{escape(heading)}</h1>\n<p>{escape(intro)}</p>"
+
+
 HEAD = """<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>Agent Recovery Bench · Results of one run</title>
-<style>
+"""
+STYLE = """<style>
 body{margin:0;background:#f4f7fa;color:#182841;font:15px/1.5 system-ui,sans-serif}
 main{max-width:1192px;margin:auto;padding:24px}
 h1{font-size:28px}h2{font-size:20px;margin-top:32px}
@@ -244,6 +254,7 @@ a{color:#2652b5}
 .label{padding:12px 16px;border-left:4px solid;background:white}
 .complete{border-color:#006a57}.partial{border-color:#a3321d}
 .table{overflow-x:auto;background:white}
+.table:focus-visible,a:focus-visible{outline:3px solid #2652b5;outline-offset:2px}
 table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
 th,td{padding:9px 12px;border-bottom:1px solid #d9e2e9;text-align:left;vertical-align:top;overflow-wrap:break-word}
 thead th{font-size:12px;color:#54667a}tbody th{font-weight:600}
@@ -251,8 +262,7 @@ thead th{font-size:12px;color:#54667a}tbody th{font-weight:600}
 </head>
 <body>
 <main>
-<h1>Results of one saved run</h1>
-<p>Synthetic cases of Agent Recovery Bench, replayed offline. No money moved.</p>"""
+"""
 
 
 def main(argv=None):
