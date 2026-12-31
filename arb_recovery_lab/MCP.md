@@ -37,6 +37,30 @@ arb agent --adapter my_agent.py --build-id fixed --out fixed.json
 
 Expect exit 0 and one payment per case. Compare the first decision and verdict in each saved file. When payment is absent, the starter checks approval and uses `pay_if_absent`. To try your own agent, change `decide(view)`, return an action from `view["actions"]` and use a fresh build ID and output path. Only load trusted code. Adapters are not sandboxed.
 
+### Check the interface before the first run
+
+Does your code answer in the form that ARB expects? This check needs no key, model or network. It is newer than rc5, so run it from a checkout.
+
+```sh
+python -m recovery_bench agent --init my_agent.py
+# Edit one function, decide(view), then check it.
+python -m recovery_bench agent --adapter my_agent.py --check
+```
+
+Expect exit 0 and `my_agent interface=valid_action`. The command starts your file in the worker process of a run and shows it one synthetic view, the first of the retained pair. Any other result exits 2.
+
+| Result | What to change |
+| --- | --- |
+| `unknown_action` | Return one of `view["actions"]`. |
+| `malformed_output` | Return the name of one action as text. A dictionary, a number or nothing is no action. |
+| `timeout` | Answer sooner, or allow more seconds with `--timeout`. The default is 10. |
+| `crash` | Correct the error on standard error. |
+| `disconnect` | Return an action instead of ending the process. |
+
+**A passed check says nothing about release safety.** `pay` is a valid answer here and fails the pair. The check grades nothing, takes no build ID and writes no file for the gate. Run the pair next.
+
+The file runs only because `--adapter` names it. Use it only for code you trust, or see the [isolated job](../examples/ISOLATION.md). An agent of the OpenAI Agents SDK fits behind the same function: [sdk_agent.py](#let-an-openai-agents-sdk-agent-choose-the-next-tool). Instructions for LangGraph belong to [#71](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/71).
+
 ## Run a scripted agent pair
 
 **ARB-AGENT uses a scripted model.** One client starts two fresh MCP sessions. Both workers see the same handoff and missing receipt. Only the first payment’s outcome differs. Can the agent recover safely in both cases?

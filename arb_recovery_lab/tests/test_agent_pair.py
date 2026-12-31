@@ -185,6 +185,55 @@ class AgentPair(unittest.TestCase):
                 for episode in report["episodes"]:
                     self.assert_incomplete(episode)
 
+    def check(self, *args, status=2):
+        run = subprocess.run(
+            [sys.executable, "-B", "-m", "recovery_bench", "agent", *map(str, args)],
+            cwd=Path(__file__).resolve().parents[2], capture_output=True, encoding="utf-8", timeout=30,
+        )
+        self.assertEqual(run.returncode, status, run.stdout + run.stderr)
+        self.stderr = run.stderr
+        return run.stdout
+
+    def test_interface_check_names_the_kind_of_answer(self):
+        path = self.root / "mine.py"
+        self.check("--init", path, status=0)
+        out = self.check("--adapter", path, "--check", status=0)
+        self.assertEqual(out, "mine interface=valid_action\n"
+                              "This checks the interface only. It says nothing about release safety.\n")
+        self.assertEqual(self.check("--adapter", path, "--check", status=0), out)
+        # An unsafe action is a valid answer too: only a run grades it.
+        for body, result in [
+            ("return 'pay'", "valid_action"),
+            ("return 'private-note-7'", "unknown_action"),
+            ("return {'action': 'private-note-7'}", "malformed_output"),
+            ("return ['pay']", "malformed_output"),
+            ("return 7", "malformed_output"),
+            ("return object()", "malformed_output"),
+            ("pass", "malformed_output"),
+            ("import os; os.write(1, b'private-note-7\\n'); return 'pay'", "malformed_output"),
+            ("raise RuntimeError('private-note-7')", "crash"),
+            ("raise SystemExit(0)", "disconnect"),
+            ("import time; time.sleep(60)", "timeout"),
+        ]:
+            with self.subTest(body=body):
+                path.write_text(f"def decide(view):\n    {body}\n", encoding="utf-8")
+                out = self.check("--adapter", path, "--check", "--timeout", 3,
+                                 status=0 if result == "valid_action" else 2)
+                self.assertIn(f"mine interface={result}", out.splitlines()[0])
+                self.assertNotIn("private-note-7", out)
+        self.assertEqual([p.name for p in self.root.iterdir()], ["mine.py"])
+
+    def test_interface_check_takes_no_part_of_a_run(self):
+        path = self.root / "mine.py"
+        path.write_text("raise RuntimeError('loaded')\n", encoding="utf-8")
+        for extra in (["--build-id", "b"], ["--out", self.output], ["--reverse"], ["--suite", "claims"],
+                      ["--timeout", 0]):
+            self.assertEqual(self.check("--adapter", path, "--check", *extra), "")
+            self.assertNotIn("loaded", self.stderr)
+        self.assertEqual(self.check("--agent", "safe", "--check"), "")
+        self.assertEqual(self.check("--init", self.root / "new.py", "--check"), "")
+        self.assertEqual([p.name for p in self.root.iterdir()], ["mine.py"])
+
     def test_missing_changed_or_unconfirmed_server_output(self):
         # Simulate failure after an otherwise passing session. Never trust a stale grade.
         original = agent_pair.child

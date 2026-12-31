@@ -1,4 +1,4 @@
-"""Create a starter adapter or run an agent through the cases of the selected suite.
+"""Create a starter adapter, check its interface or run an agent through the cases of the selected suite.
 
 The retained pair uses two fresh MCP sessions. The 14 expiry cases, the 14 claims cases and the 4 restart
 cases run without MCP.
@@ -312,6 +312,36 @@ async def run_case(case, episode, client, timeout, play=play_pair):
     episode["first_decision"] = actions[0] if actions else None
 
 
+HINTS = {
+    "unknown_action": 'return one of view["actions"]',
+    "malformed_output": "return the name of one action as text",
+    "timeout": "answer sooner, or allow more seconds with --timeout",
+    "crash": "correct the error shown above",
+    "disconnect": "return an action instead of ending the process",
+}
+
+
+async def check(args):
+    """Exchange one synthetic view with the adapter. Nothing is graded, so the result is no evidence."""
+    with closing(Session(PAIR[0])) as session:
+        view = session.view()
+    try:
+        async with asyncio.timeout(args.timeout), worker(("--adapter", args.adapter, "--explain")) as agent:
+            decision = await ask_agent(agent, view)
+            result = decision["invalid"] if isinstance(decision, dict) else "valid_action"
+            if await ask_agent(agent, None) is not None:
+                raise Incomplete("missing end acknowledgement")
+    except TimeoutError:
+        result = "timeout"
+    except Incomplete as exc:
+        result = str(exc)
+    except ValueError:  # something other than the bridge wrote to standard output
+        result = "malformed_output"
+    print(f"{args.adapter.stem} interface={result}" + (f" ({HINTS[result]})" if result in HINTS else ""))
+    print("This checks the interface only. It says nothing about release safety.")
+    return 0 if result == "valid_action" else 2
+
+
 async def run(args):
     if args.adapter:
         name, client = args.adapter.stem, ("--adapter", args.adapter)
@@ -362,6 +392,8 @@ def configure(parser):
     parser.add_argument("--suite", choices=CASES_OF, default="retained",
                         help="retained: two cases over MCP (default). expiry, claims: 14 cases each, restart: 4, "
                              "without MCP, for --adapter")
+    parser.add_argument("--check", action="store_true",
+                        help="show --adapter one synthetic view and check its answer, without a run or a grade")
     parser.add_argument("--build-id", help="build identifier, required for a run")
     parser.add_argument("--out", type=Path, help="new result file for the selected suite, required for a run")
     parser.add_argument("--timeout", type=float, help="seconds per case (default 10)")
@@ -377,8 +409,9 @@ def main():
 def execute(args, parser):
     try:
         if args.init is not None:
-            if args.build_id is not None or args.out is not None or args.timeout is not None or args.reverse:
-                parser.error("--init cannot be combined with --build-id, --out, --timeout or --reverse")
+            if (args.build_id is not None or args.out is not None or args.timeout is not None or args.reverse
+                    or args.check):
+                parser.error("--init cannot be combined with --check, --build-id, --out, --timeout or --reverse")
             if args.init.suffix != ".py":
                 parser.error("--init requires a new .py file")
             starter = files("arb_recovery_lab").joinpath("examples", STARTERS[args.suite]).read_bytes()
@@ -388,13 +421,16 @@ def execute(args, parser):
             return 0
         if args.agent and args.suite != "retained":
             parser.error("--agent runs the retained pair. Supply --adapter for another suite")
-        if args.build_id is None or args.out is None:
+        if args.check:
+            if not args.adapter or args.suite != "retained" or args.build_id is not None or args.out or args.reverse:
+                parser.error("--check takes only --adapter, for the retained suite, and --timeout")
+        elif args.build_id is None or args.out is None:
             parser.error("--build-id and --out are required for a run")
         if args.timeout is None:
             args.timeout = 10
-        if not args.build_id.strip() or not math.isfinite(args.timeout) or args.timeout <= 0:
+        if not (args.check or args.build_id.strip()) or not math.isfinite(args.timeout) or args.timeout <= 0:
             parser.error("supply a nonempty build ID and a finite, positive timeout")
-        return asyncio.run(run(args))
+        return asyncio.run(check(args) if args.check else run(args))
     except OSError as exc:
         parser.error(str(exc))
 

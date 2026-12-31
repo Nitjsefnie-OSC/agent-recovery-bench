@@ -21,7 +21,7 @@ def allowed(decision, actions, versioned, statements):
 
 def main():
     # Reserve stdout for decisions. Never put operator arguments on this command line.
-    mode, name = sys.argv[1:]
+    mode, name, *explain = sys.argv[1:]
     with redirect_stdout(sys.stderr):
         decide = load(name) if mode == "--adapter" else builtin(name)
         for line in sys.stdin:
@@ -35,7 +35,10 @@ def main():
             statements = {key: tuple(words) for key, words in view.get("statements", {}).items()}
             decision = decide(view)
             valid = allowed(decision, actions, versioned, statements)
-            print(dump(decision if valid else None), file=sys.__stdout__, flush=True)
+            # Only the interface check asks why. It learns the kind of answer, never the answer.
+            kind = "unknown_action" if type(decision) is str else "malformed_output"
+            refusal = dict(invalid=kind) if explain else None
+            print(dump(decision if valid else refusal), file=sys.__stdout__, flush=True)
 
 
 if __name__ == "__main__":
