@@ -36,7 +36,7 @@ wheel-exclude = ["arb_recovery_lab/tests/**", "arb_recovery_lab/*.md"]
 module-root = ""
 source-include = [
     "action.yml", "ARB-Policy-Lab.ipynb", "*.md", "CITATION.bib", "CITATION.cff", ".gitignore", "requirements/*.txt",
-    "docs/*.md", "arb_recovery_lab/*.md", "legacy/*.py", "examples/*.py",
+    "docs/*.md", "docs/archive/**", "arb_recovery_lab/*.md", "legacy/*.py", "examples/*.py",
     "tests/*.py", "scripts/*.py", "scripts/required_tests.txt", "experiments/*.json",
     "experiments/arb-agent-ollama-five-pairs/README.md",
     "examples/bluefold/*.py", "examples/bluefold/refund-suppress.json",

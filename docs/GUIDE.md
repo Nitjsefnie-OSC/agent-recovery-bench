@@ -554,6 +554,31 @@ For [rc4](https://github.com/ankitgoelcmu/agent-recovery-bench/releases/tag/v1.0
 
 Before releasing, run `python -m unittest tests.test_citation` from the repository root to check the version, release date and citation links.
 
+### Archive a release
+
+[scripts/release_archive.py](../scripts/release_archive.py) prepares the files for a Zenodo deposit offline, with Python and Git alone. The source comes from the tag, and every source file in the two distributions has to be the tag's own. The [README](archive/1.0.0rc5/README.md) of the archive and its reviewed [checksums](archive/1.0.0rc5/SHA256SUMS) are kept in this repository.
+
+~~~sh
+git fetch origin tag v1.0.0rc5
+gh release download v1.0.0rc5 --dir dist
+python scripts/release_archive.py build 1.0.0rc5 --dist dist --out archive
+~~~
+
+`Verified: 5 files` means that each file has its reviewed checksum. A maintainer then publishes them:
+
+1. Look for an rc5 version under the [project DOI](https://doi.org/10.5281/zenodo.25587040). Stop if there is one.
+2. Choose **New version** on the [rc2 record](https://doi.org/10.5281/zenodo.25587041), which stays as it is. Upload the five files, and none of rc2.
+3. Enter `1.0.0rc5` as the version by hand, since the `CITATION.cff` in the tag says rc4. Set the publication date and the Apache License 2.0.
+4. Check the version and the citation in the preview, then publish.
+5. Download the files from the published record to an empty directory and check them against the copy in this repository. The page of the new DOI has to show `1.0.0rc5`.
+6. Add the DOI of that version to the release notes, `CITATION.cff` and the rc5 entry of `CITATION.bib`.
+
+~~~sh
+python scripts/release_archive.py verify downloaded --manifest docs/archive/1.0.0rc5/SHA256SUMS
+~~~
+
+It exits 1 and names each file that is missing, changed or additional. For another release, write its README in `docs/archive/VERSION`, build once, and keep the reviewed `SHA256SUMS` beside it.
+
 For the recorded Hugging Face examples or runs using 1.0.0rc2, cite the [rc2 archive](https://doi.org/10.5281/zenodo.25587041). The [Zenodo project DOI](https://doi.org/10.5281/zenodo.25587040) identifies the collection.
 
 When reporting a run, include the software version, suite, seed, policy and execution engine. For a model run, also record the model configuration and prompt version.
