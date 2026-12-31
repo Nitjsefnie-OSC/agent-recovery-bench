@@ -72,9 +72,10 @@ def parser():
     caps.add_argument('--json', action='store_true', required=True, help='Write machine-readable JSON')
     demo = sub.add_parser('demo', help='Compare retry and inspection after a hidden refund')
     from . import badge, gate
-    from arb_recovery_lab import case_draft, summary
+    from arb_recovery_lab import case_draft, summary, tools_check
     from arb_recovery_lab.examples import agent_pair
-    for name, module in [('gate', gate), ('badge', badge), ('agent', agent_pair), ('case', case_draft)]:
+    for name, module in [('gate', gate), ('badge', badge), ('agent', agent_pair), ('case', case_draft),
+                         ('tools', tools_check)]:
         command = sub.add_parser(name, help=module.__doc__, description=module.__doc__)
         module.configure(command)
         command.set_defaults(handle=module.execute, command_parser=command)

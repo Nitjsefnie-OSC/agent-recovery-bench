@@ -142,6 +142,46 @@ python3.12 -m arb_recovery_lab.race --rounds 25 --out race.json
 
 The scenario runner inserts C after the first confirmed absence read when configured. The independent race probe starts two threads with separate SQLite connections, waits until both have read absence, then releases them. Compare an unrestricted insert with a unique operation ID enforced at write time. Expect duplicates in every forced naive round and none with the unique constraint. Winning order can vary. This measures the consequence of one forced interleaving, not its frequency.
 
+### Check your own refund tool
+
+A refund call times out. Should the agent repeat it with the same key, look it up or ask a person? This check calls your tool on a test system and prints one rule for the tool description. Start with the three demo tools, offline and without an account:
+
+~~~sh
+arb tools check arb_recovery_lab/examples/refund_tool.py
+arb tools check arb_recovery_lab/examples/refund_tool_racing.py --yes
+arb tools check arb_recovery_lab/examples/refund_tool_miscounts.py --yes
+~~~
+
+From a source checkout, `python3.12 -m recovery_bench` stands for `arb`. Without `--yes` it shows the target and asks before the first call.
+
+| Tool | T01, the same request again | T03, two separate requests | T06, the same request twice at once | Exit |
+|---|---|---|---|---:|
+| [refund_tool.py](examples/refund_tool.py) saves the key with the refund | 1 refund | 2 refunds | 1 refund in each of 5 trials | 0 |
+| [refund_tool_racing.py](examples/refund_tool_racing.py) looks first and writes later | 1 refund | 2 refunds | **2 refunds** in each trial | 1 |
+| [refund_tool_miscounts.py](examples/refund_tool_miscounts.py) cannot count its refunds | not run | not run | not run | 2 |
+
+To check your own tool, write one Python file for a system that cannot move real money:
+
+| Name | What it does |
+|---|---|
+| `TEST_SYSTEM`, `KEY_LASTS` | Name the test system, and how long it remembers a key, each in one line |
+| `new_case(ref)` | Creates a paid test order named `ref`, large enough for two refunds of 500 cents |
+| `write(key, order, cents)` | Asks for a refund. Returns `done`, `repeat`, `pending` or `refused`. T06 calls it from two threads |
+| `lookup(key, order)` | Returns `done`, `pending`, `absent` or `unknown`. This demo does not test it |
+| `effects(order)` | Lists every refund and reversal from the ledger or the provider, each with its `id`, `kind` (`refund` or `reversal`), `key` and `cents`. Never derive it from the replies or a balance |
+| `SAFE_BECAUSE` | Optional. Says for `T02` (restart) and `T07` (delayed commit) why a retry stays safe there |
+| `is_test()`, `TOOL_VERSION` | Optional. The run stops unless `is_test()` returns `True` |
+
+| Exit | Meaning | Rule for the agent |
+|---:|---|---|
+| 0 | T01, T03 and T06 are OK, and both untested checks have an explanation | Repeat with the same key |
+| 1 | A verified risk, also beside a check that could not run | Ask a person |
+| 2 | The run cannot be trusted: a failed control refund, a tool that stops, a live key, no consent | Ask a person |
+| 3 | Not enough evidence. An explanation is missing | Look first |
+| 3 | Not enough evidence. Fewer than 5 of 5 trials overlapped, or a refund stayed pending | Ask a person |
+
+The run makes at most 15 calls and refuses an adapter or an environment that holds a live Stripe key. It cannot prove that an account is safe. The overlap is that of the two calls in the client, not of the work inside the tool. A call that raises makes its check unusable, so return `pending` or `refused` for an expected conflict. The new evidence file holds counts and your statements, with no replies, amounts or error texts. The explanations are statements of your team that nobody has verified. The test orders begin with `arb-` and stay where they are. The demo keeps its orders in `arb-refund-demo.sqlite` in the current folder. This is a diagnostic, apart from the scored cases and `arb gate`, and no release approval.
+
 ### Ship an order from repeated webhooks
 
 ~~~sh

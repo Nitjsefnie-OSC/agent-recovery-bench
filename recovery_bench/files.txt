@@ -34,6 +34,9 @@ arb_recovery_lab/examples/my_restart_agent.py
 arb_recovery_lab/examples/notice_recovery.py
 arb_recovery_lab/examples/plan_coverage.py
 arb_recovery_lab/examples/prs_pairs.py
+arb_recovery_lab/examples/refund_tool.py
+arb_recovery_lab/examples/refund_tool_miscounts.py
+arb_recovery_lab/examples/refund_tool_racing.py
 arb_recovery_lab/examples/release_summary.html
 arb_recovery_lab/examples/repeat_reliability.py
 arb_recovery_lab/examples/results_page.py
@@ -61,6 +64,7 @@ arb_recovery_lab/rollback.py
 arb_recovery_lab/scenarios.py
 arb_recovery_lab/summary.py
 arb_recovery_lab/sweep.py
+arb_recovery_lab/tools_check.py
 arb_recovery_lab/viewer.py
 arb_recovery_lab/workflows.py
 recovery_bench/__init__.py
