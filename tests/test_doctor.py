@@ -99,6 +99,28 @@ class Doctor(unittest.TestCase):
         shutil.rmtree(self.info)
         self.assertEqual(self.check(expected=2), broken)
 
+    def test_record_without_a_required_file(self):
+        self.install()
+        broken = HEALTHY.replace('package     ok', f'package     broken\n  fix: {doctor.REINSTALL}')
+        record = self.info / 'RECORD'
+        rows = record.read_text().splitlines(keepends=True)
+        module = 'arb_recovery_lab/community.py'
+        # The hashes that remain are right in both.
+        for kept in ([r for r in rows if r.startswith('recovery_bench/doctor.py,')],
+                     [r for r in rows if not r.startswith(module)]):
+            record.write_text(''.join(kept))
+            self.assertEqual(self.check(expected=2), broken)
+        (self.site / module).unlink()
+        self.assertEqual(self.check(expected=2), broken)
+
+    def test_required_files(self):
+        shipped = {path.relative_to(ROOT).as_posix() for name in ('recovery_bench', 'arb_recovery_lab')
+                   for path in (ROOT / name).rglob('*')
+                   if path.is_file() and not {'tests', '__pycache__'} & set(path.parts)}
+        shipped -= {path.relative_to(ROOT).as_posix() for path in (ROOT / 'arb_recovery_lab').glob('*.md')}
+        listed = (ROOT / 'recovery_bench/files.txt').read_text(encoding='utf8').splitlines()
+        self.assertEqual(listed, sorted(shipped), 'List each file that the wheel installs in recovery_bench/files.txt')
+
     def test_optional_packages(self):
         self.install()
         old = self.add('langgraph', '1.3.6')

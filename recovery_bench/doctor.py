@@ -49,10 +49,13 @@ def package():
             digest = hashlib.new(recorded.partition('=')[0], path.read_bytes()).digest()
             if recorded.partition('=')[2] != base64.urlsafe_b64encode(digest).rstrip(b'=').decode():
                 raise ValueError('a file differs from its record')
+        # The hashes say nothing about a file that lost its row, or that the wheel never had.
+        required = (ROOT / 'recovery_bench/files.txt').read_text(encoding='utf8').splitlines()
+        if any((ROOT / name).resolve() not in hashes for name in required):
+            raise ValueError('a required file has no record')
     except (metadata.PackageNotFoundError, OSError, ValueError, IndexError):
         return 'broken', REINSTALL
-    # The record of another copy would say nothing about the one that runs.
-    return ('ok', None) if Path(__file__).resolve() in hashes else ('broken', REINSTALL)
+    return 'ok', None
 
 
 def pins():

@@ -20,7 +20,7 @@ This runs offline and contacts no service. It is newer than rc5, so from a check
 | Check | What it needs | Fix |
 |---|---|---|
 | `python` | Python 3.12 or later | Create the environment with a supported Python. |
-| `package` | The metadata, and every file as pip recorded it. A checkout has no such record and passes. | Reinstall the approved wheel in a new virtual environment. |
+| `package` | The metadata, and each file in [`recovery_bench/files.txt`](recovery_bench/files.txt) as pip recorded it. A checkout has no such record and passes. | Reinstall the approved wheel in a new virtual environment. |
 | `langgraph` | Nothing. The integration is optional, and `absent` is no problem. `advisory` means that only one of its two packages is there, or another version than ARB pins. | `python -m pip install "agent-recovery-bench[langgraph]"` |
 | `conformance` | The [synthetic release contract](docs/TESTING.md) passes. It can take a minute. | Run `python -I -m arb_recovery_lab.conformance` to see the failure, then reinstall. In a checkout leave out `-I`. |
 | `output` | A file can be written to the folder and read back. The file is removed again. | Name an existing folder that you can write to with `--output-dir DIR`. |
