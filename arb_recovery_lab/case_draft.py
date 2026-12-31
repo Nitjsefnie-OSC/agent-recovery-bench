@@ -209,19 +209,21 @@ def new(path, into="."):
 
 
 def _similar(case):
-    """The cases with the same setting, and those that differ in one field with the name of that field."""
+    """Which namespace has the ID, the cases with the same setting, and those that differ in one named field."""
     from .community import setting_key, verify_cases
 
-    known = list(SUITES["all"])
-    known += [Case(id=slug, **data["scenario"]) for slug, data in verify_cases().items() if slug != case.id]
+    built_in = list(SUITES["all"])
+    gallery = [Case(id=slug, **data["scenario"]) for slug, data in verify_cases().items()]
+    kinds = {"built-in": built_in, "gallery": gallery}
+    taken = [kind for kind, cases in kinds.items() if case.id in [other.id for other in cases]]
     same, near = [], {}
-    for other in known:
+    for other in built_in + gallery:
         fields = [k for k, a, b in zip(DEFAULTS, setting_key(case), setting_key(other)) if a != b]
         if not fields:
             same.append(other.id)
         elif len(fields) == 1:
             near[other.id] = fields[0]
-    return same, near
+    return taken, same, near
 
 
 def _play(directory):
@@ -259,8 +261,9 @@ def check(directory):
     """Play the draft twice and list what only a person can settle."""
     case, data, review, first = _play(directory)
     _require(_play(directory)[3] == first, "two runs of this case differ")
-    same, near = _similar(case)
-    left = [f"case.json has the same setting as {name}" for name in same]
+    taken, same, near = _similar(case)
+    left = [f"choose a new slug for case in trace.json: {case.id} is the ID of a {kind} case" for kind in taken]
+    left += [f"case.json has the same setting as {name}" for name in same]
     left += [f"write your own {name} in case.json" for name in ("title", "backstory") if DRAFT in data[name]]
     if not review["reviewed"]:
         left.append("confirm the proposed ledger in review.json, then set reviewed to true")

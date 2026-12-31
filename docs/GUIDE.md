@@ -360,7 +360,7 @@ python3.12 -m recovery_bench case new --from arb_recovery_lab/examples/case-trac
 python3.12 -m recovery_bench case check paid-while-in-flight
 ~~~
 
-The new directory `paid-while-in-flight/` holds the trace, the fixture `case.json`, the ledgers in `review.json` and `test_case.py`. An existing directory is never changed. The check plays the case twice, compares the bytes, and names built-in and gallery cases that differ in one field only. It exits with 1 while something is left for you, and with 2 when the draft is invalid.
+The new directory `paid-while-in-flight/` holds the trace, the fixture `case.json`, the ledgers in `review.json` and `test_case.py`. An existing directory is never changed. The check plays the case twice, compares the bytes, and names built-in and gallery cases that differ in one field only. A slug that one of them has already is refused, whatever the setting: choose a new one for `case` in `trace.json`. It exits with 1 while something is left for you, and with 2 when the draft is invalid.
 
 **Minutes 5 to 12: review it.** In this example the ledger shows two payments, and the draft proposes one. The proposal comes from the reference policy on that setting. An observed effect is not right because it occurred, and the proposal is not right because a policy made it. Decide what should have happened. If you agree, set `reviewed` to `true` in `review.json`. If not, say so in an issue. Then write your own `title` and `backstory` in `case.json`, and compare your case with each likely duplicate.
 

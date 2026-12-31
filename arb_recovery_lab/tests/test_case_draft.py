@@ -158,6 +158,20 @@ class CaseDraftTests(TestCase):
         self.settle(target)
         self.assertEqual(check(target)["left"], ["case.json has the same setting as delayed"])
 
+    def test_a_used_case_id_needs_a_new_slug(self):
+        # The setting is that of the example, which no other case has.
+        for slug, kind in [(case.id, "built-in") for case in SUITES["all"]] + [
+            (slug, "gallery") for slug in verify_cases()
+        ]:
+            with self.subTest(slug=slug), TemporaryDirectory() as directory:
+                target = new(self.write(case=slug), directory)
+                self.settle(target)
+                wanted = f"choose a new slug for case in trace.json: {slug} is the ID of a {kind} case"
+                self.assertEqual(check(target)["left"], [wanted])
+                self.edit(target / "trace.json", case=f"{slug}-fresh")
+                self.assertEqual(check(target)["left"], [])
+        self.assertEqual(self.arb("case", "check", new(self.write(case="delayed"), self.root)).returncode, 1)
+
     def test_a_changed_draft_is_not_the_one_that_was_reviewed(self):
         for name, changes, reason in (
             ("case.json", {"scenario": {"stale_reads": 3}}, "same setting"),
