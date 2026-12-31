@@ -53,6 +53,17 @@ class PolicyGallery(unittest.TestCase):
             self.assertEqual({e["observed"] for e in missing["effects"]}, {None})
             self.check(key, [clean[0] | dict(eligible=5), *clean[1:]], "inconclusive")
 
+    def test_the_zero_of_an_unavailable_money_column_is_never_shown_as_measured(self):
+        without_money = [key for key in GALLERY if "extra_usd_cents" not in GALLERY[key][1]]
+        self.assertEqual([name for name, _ in without_money], ["travel", "it-operations", "saas"])
+        for key in without_money:
+            rows = self.rows(key[0])
+            self.assertEqual({row["extra_usd_cents"] for row in rows}, {0})
+            result = self.check(key, rows, "pass")
+            self.assertIn("money", result["unavailable"])
+            self.assertEqual({e["unit"] for e in result["effects"]}, {"count"})
+        self.assertIn("USD_cents", {e["unit"] for e in self.check(("banking", "1.0.0"), self.rows("banking"), "pass")["effects"]})
+
     def test_the_example_shows_each_template(self):
         for name, version in GALLERY:
             shown = StringIO()
