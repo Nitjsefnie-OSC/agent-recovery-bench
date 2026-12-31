@@ -82,6 +82,11 @@ class RecoveryAction(unittest.TestCase):
         xml = self.junit.read_text(encoding='utf8') if self.junit.exists() else ''
         for channel in (log, summary, outputs, xml):
             self.assertNotIn(MARKER, channel)
+        # Everything but the closing line is an annotation.
+        *self.notes, last = log.splitlines()
+        self.assertEqual(last, ('ARB pass', '::error::ARB failed case', '::error::ARB invalid run')[code])
+        failed = [note for note in self.notes if note.startswith('::error title=ARB failed case::')]
+        self.assertEqual(bool(failed), code == 1)
         return summary
 
     def test_pass_from_consumer_directory(self):
@@ -245,6 +250,52 @@ class RecoveryAction(unittest.TestCase):
         tests = {test.get('name'): test.find('failure') for test in ET.parse(self.junit).getroot()}
         self.assertIsNone(tests[saved.POSTED])
         self.assertEqual(tests[saved.ABSENT].text, 'Missing payment, missing notification, false success')
+
+    def test_one_annotation_for_a_case_that_fails_twice(self):
+        plan = dict(saved.LAB, policy='blind-retry', trials=2, trial_kind='scripted')
+        self.check_saved(plan, lab.run('core', ['blind-retry'], trials=2), 1)
+        reason = 'Write without confirmed absence, missing fresh approval'
+        self.assertEqual(self.notes, [
+            f'::error title=ARB failed case::{saved.ABSENT}: {reason}',
+            '::notice title=ARB advisory cases::Optional cases that failed: 7. They do not change the verdict.'])
+
+    def test_annotations_are_bounded(self):
+        failed = [row['case'] for row in self.retry['results'][0]['rows']
+                  if not row['scores'].get('recovery_success', row['scores']['correct_first_action'])]
+        self.assertEqual(len(failed), 12)
+        for count, more in ((8, None), (9, 1), (12, 4)):
+            with self.subTest(count=count):
+                self.check_saved(dict(seed=42, versions=VERSIONS, required_cases=failed[:count]), self.retry, 1)
+                errors = [note for note in self.notes if note.startswith('::error')]
+                # The XML keeps every required failure.
+                reasons = [(test.get('name'), test.find('failure').text) for test in ET.parse(self.junit).getroot()]
+                self.assertEqual({case for case, _ in reasons}, set(failed[:count]))
+                self.assertEqual(errors[:8], [
+                    f'::error title=ARB failed case::{case}: {reason}' for case, reason in reasons[:8]])
+                self.assertEqual(errors[8:], [] if more is None else [
+                    f'::error title=ARB more failed cases::More required cases that failed: {more}. See the local JUnit XML.'])
+                notices = self.notes[len(errors):]
+                self.assertEqual(notices, [] if count == 12 else [
+                    f'::notice title=ARB advisory cases::Optional cases that failed: {12 - count}. '
+                    'They do not change the verdict.'])
+
+    def test_missing_and_invalid_evidence_name_no_failure(self):
+        self.save('candidate.json', self.partial)
+        self.invoke(2)
+        self.assertEqual(self.notes, [f'::error title=ARB missing evidence::Missing required cases: `{REQUIRED}`'])
+        self.check_saved(dict(saved.LAB, policy='blind-retry'), self.core, 2)
+        self.assertEqual(self.notes, [
+            '::error title=ARB invalid run::Check the plan, evidence, comparison and output destination.'])
+
+    def test_clean_run_has_no_annotation(self):
+        self.save('candidate.json', self.reference)
+        self.invoke(0)
+        self.assertEqual(self.notes, [])
+
+    def test_annotation_stays_one_command(self):
+        self.assertEqual(
+            action.annotation('error', 'a:b,c\n', '100%0A\r\n::error::x: y, z'),
+            '::error title=a%3Ab%2Cc%0A::100%250A%0D%0A::error::x: y, z')
 
     def test_incomplete_saved_runs_are_invalid(self):
         half = dict(self.pair, episodes=self.pair['episodes'][:1])
