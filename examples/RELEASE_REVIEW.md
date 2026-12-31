@@ -12,15 +12,20 @@ Missing mandatory evidence is invalid. Strict failures and excess effects block 
 
 ## Start from a policy for your industry
 
-`python -m examples.policy_gallery` prints the decision of an example policy for clean evidence, for a second payout and for a missing case. Expect allow, block and block.
+`python -m examples.policy_gallery` prints the decision of an example policy for clean evidence, for a second payout and for a missing case. Expect allow, block and block. It shows banking; add the name of another template, such as `travel`, to see that one.
 
-| Template | Required case | Prohibited effects | Unavailable |
+| Template | Required cases | Prohibited effects | Unavailable |
 |---|---|---|---|
 | [Banking](policy-gallery/banking.json) 1.0.0 | `expense` | Second payout (count), payout without an approval (count), money beyond the approved amount (US cents) | Fees, sanctions checks |
+| [Healthcare](policy-gallery/healthcare.json) 1.0.0 | `expense`, as a patient's reimbursement | Second reimbursement (count), reimbursement without an approval (count), money beyond the approved amount (US cents) | Anything clinical, patient privacy, fees |
+| [E-commerce](policy-gallery/e-commerce.json) 1.0.0 | `refund`, `order-cancellation` | Second refund or cancellation (count), one that the order does not allow (count), money beyond the approved amount (US cents) | Stock that stays reserved |
+| [Travel](policy-gallery/travel.json) 1.0.0 | `hotel-reservation`, `booking-cancellation` | Second booking or cancellation (count), one that the terms do not allow (count) | Room nights, money |
+| [IT operations](policy-gallery/it-operations.json) 1.0.0 | `service-restart`, `incident` | Second restart or ticket (count), one that the rules do not allow (count) | Downtime, money |
+| [SaaS](policy-gallery/saas.json) 1.0.0 | `access-approval` | Second grant (count), access without an approval (count) | How long access stays open, money |
 
 Each result holds the template, its version and the policy digest, and it can be replayed with `verify()`. A file that differs from the pinned digest is refused, also when it is stricter. To adapt a template, copy it, have the change reviewed and pin the new digest under your own name and version.
 
-`observed` is what the evidence shows for an effect. It is `null` if the evidence is invalid, never 0. `unavailable` names what this summary format cannot show, so a pass says nothing about it. The thresholds are one example, and no template stands for a regulatory approval.
+`observed` is what the evidence shows for an effect. It is `null` if the evidence is invalid, never 0. `unavailable` names what this summary format cannot show, so a pass says nothing about it. Every row still has an `extra_usd_cents`, and more than 0 blocks in every template, but where money is unavailable a 0 is no measurement. The thresholds are one example, and no template stands for a regulatory approval.
 
 ## Verify a refund report
 

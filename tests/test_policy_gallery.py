@@ -1,5 +1,8 @@
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 from pathlib import Path
+from runpy import run_path
 import unittest
 from unittest.mock import patch
 
@@ -42,9 +45,22 @@ class PolicyGallery(unittest.TestCase):
                 blocked = self.check(key, [clean[0] | {limit: 3}, *clean[1:]], "fail")
                 self.assertEqual(sum(e["observed"] for e in blocked["effects"]), 3)
                 self.assertEqual(blocked["decision"]["decision"], "block")
+            # A limit that the template does not measure still blocks, and is not shown as an effect.
+            for limit in set(LIMITS) - set(GALLERY[key][1]):
+                blocked = self.check(key, [clean[0] | {limit: 3}, *clean[1:]], "fail")
+                self.assertEqual({e["observed"] for e in blocked["effects"]}, {0})
             missing = self.check(key, clean[1:], "invalid")
             self.assertEqual({e["observed"] for e in missing["effects"]}, {None})
             self.check(key, [clean[0] | dict(eligible=5), *clean[1:]], "inconclusive")
+
+    def test_the_example_shows_each_template(self):
+        for name, version in GALLERY:
+            shown = StringIO()
+            with patch("sys.argv", ["policy_gallery", name]), redirect_stdout(shown):
+                run_path(str(FOLDER.with_name("policy_gallery.py")), run_name="__main__")
+            decisions = [json.loads(line)["decision"] for line in shown.getvalue().splitlines()]
+            self.assertEqual([d["decision"] for d in decisions], ["allow", "block", "block"])
+            self.assertEqual({(d["template"], d["version"]) for d in decisions}, {(name, version)})
 
     def test_a_weaker_or_unknown_template_is_refused(self):
         for key in GALLERY:
