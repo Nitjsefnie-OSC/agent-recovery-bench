@@ -15,29 +15,37 @@ import httpx
 from a2a.client import A2ACardResolver, ClientConfig, ClientFactory
 from a2a.types import DataPart, Message, Part, Role
 
-from arb_recovery_lab.engine import Session, play
+from arb_recovery_lab.engine import ACTIONS, Session, play
 from arb_recovery_lab.examples.agent_pair import PAIR, SCRIPTS
 from arb_recovery_lab.report import dump
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-async def remote(case, url, policy):
+def accepted(reply, context_id, turn):
+    """The action of the one valid answer, by the rules of ``evaluator.Episode.apply``, which needs the 1.x SDK."""
+    parts = reply.parts if isinstance(reply, Message) else []
+    answer = parts[0].root.data if len(parts) == 1 and isinstance(parts[0].root, DataPart) else {}
+    if set(answer) != {"turn", "action"} or not all(type(value) is str for value in answer.values()):
+        raise ValueError("The answer is malformed")
+    if reply.context_id != context_id or answer["turn"] != turn:
+        raise ValueError("The answer belongs to another turn or episode")
+    if answer["action"] not in ACTIONS:
+        raise ValueError("The answer names no allowed action")
+    return answer["action"]
+
+
+async def remote(session, url):
     async with httpx.AsyncClient(timeout=10, trust_env=False) as http:
         card = await A2ACardResolver(httpx_client=http, base_url=url).get_agent_card()
         client = ClientFactory(ClientConfig(httpx_client=http, streaming=False)).create(card)
         context_id = uuid4().hex
-        with closing(Session(case)) as session:
-            while not session.done:
-                turn = uuid4().hex
-                data = DataPart(data=dict(turn=turn, view=session.view()))
-                reply, = [event async for event in client.send_message(Message(
-                    role=Role.user, message_id=uuid4().hex, context_id=context_id, parts=[Part(root=data)]))]
-                answer = reply.parts[0].root.data
-                if reply.context_id != context_id or answer["turn"] != turn:
-                    raise ValueError("The answer belongs to another turn or episode")
-                session.act(answer["action"])
-            return session.row(policy)
+        while not session.done:
+            turn = uuid4().hex
+            data = DataPart(data=dict(turn=turn, view=session.view()))
+            reply, = [event async for event in client.send_message(Message(
+                role=Role.user, message_id=uuid4().hex, context_id=context_id, parts=[Part(root=data)]))]
+            session.act(accepted(reply, context_id, turn))
 
 
 def main():
@@ -51,7 +59,9 @@ def main():
             try:
                 url = process.stdout.readline().strip()
                 for case in PAIR:
-                    same = dump(asyncio.run(remote(case, url, policy))) == dump(play(case, policy))
+                    with closing(Session(case)) as session:
+                        asyncio.run(remote(session, url))
+                        same = dump(session.row(policy)) == dump(play(case, policy))
                     print(f"{name:11} {case.id:29} {'equal' if same else 'DIFFERENT'}")
                     equal, total = equal + same, total + 1
             finally:

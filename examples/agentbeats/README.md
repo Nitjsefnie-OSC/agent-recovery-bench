@@ -41,9 +41,10 @@ AgentBeats' templates still pin version 0.3 of the SDK, which cannot be installe
 uv venv --python 3.12 .venv-agentbeats-v03
 uv pip install --python .venv-agentbeats-v03/bin/python -r requirements/requirements-agentbeats-v03.txt
 .venv-agentbeats-v03/bin/python -m examples.agentbeats.client_v03 --participant-python .venv-agentbeats/bin/python
+.venv-agentbeats-v03/bin/python -m unittest examples.agentbeats.test_client_v03
 ~~~
 
-Expect `4 of 4 runs over A2A 0.3 equal direct ARB`.
+Expect `4 of 4 runs over A2A 0.3 equal direct ARB`. This client accepts an answer by the same rules as the evaluator: one data part with `turn` and `action` and nothing else, in the context, turn and list of actions it asked for. Any other answer stops it with an error before an action is applied.
 
 ## Limits
 
