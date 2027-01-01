@@ -3,8 +3,10 @@
 # Jobs kept (verbatim, except the two sanctioned adaptations:
 # checkout pinned to ${{ inputs.target_ref }}, and the inserted
 # Provenance step; job-level concurrency is dropped):
-#   - dist
 #   - core
+#   - dist
+#   - status-timeouts
+#   - agentbeats
 # DELIBERATELY EXCLUDED (loud):
 #   - langgraph: not in the keep list
 #   - consumer: not in the keep list
@@ -15,43 +17,13 @@ on:
   workflow_dispatch:
     inputs:
       target_ref:
-        description: 'Git branch, tag, or 40-character commit SHA to validate'
+        description: 'Git branch, tag, or full commit SHA to validate'
         required: true
         type: string
 
 permissions:
   contents: read
 jobs:
-  dist:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      with:
-        ref: ${{ inputs.target_ref }}
-        persist-credentials: false
-    - name: Provenance
-      shell: bash
-      run: |
-        set -euo pipefail
-        echo "tested_target_ref=${{ inputs.target_ref }}"
-        checked_out_sha="$(git -c safe.directory='*' rev-parse HEAD)"
-        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}$ ]]; then
-          echo "::error::git rev-parse HEAD did not produce a 40-character commit SHA: $checked_out_sha"
-          exit 1
-        fi
-        printf 'checked-out SHA: %s\n' "$checked_out_sha"
-    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
-      with:
-        python-version: '3.12'
-    - name: Install the declared build backend
-      run: python -m pip install uv_build==0.11.33
-    - name: Check the source archive and the installed wheel
-      env:
-        PIP_NO_INDEX: '1'
-        UV_OFFLINE: '1'
-        PYTHONDONTWRITEBYTECODE: '1'
-      run: python scripts/check_dist.py
   core:
     runs-on: ubuntu-latest
     steps:
@@ -64,9 +36,11 @@ jobs:
       run: |
         set -euo pipefail
         echo "tested_target_ref=${{ inputs.target_ref }}"
-        checked_out_sha="$(git -c safe.directory='*' rev-parse HEAD)"
-        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}$ ]]; then
-          echo "::error::git rev-parse HEAD did not produce a 40-character commit SHA: $checked_out_sha"
+        safe_home="$(mktemp -d)"  # an old Git ignores -c safe.directory
+        printf '[safe]\n\tdirectory = *\n' > "$safe_home/.gitconfig"
+        checked_out_sha="$(HOME="$safe_home" git -c safe.directory='*' rev-parse HEAD)"
+        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+          echo "::error::git rev-parse HEAD did not produce a full commit SHA: $checked_out_sha"
           exit 1
         fi
         printf 'checked-out SHA: %s\n' "$checked_out_sha"
@@ -91,3 +65,102 @@ jobs:
         python -m arb_recovery_lab.community
         python -m arb_recovery_lab run --suite all --policy payment-first --policy permission-first --strict
         python -m arb_recovery_lab.race --rounds 5
+  dist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ inputs.target_ref }}
+        persist-credentials: false
+    - name: Provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        safe_home="$(mktemp -d)"  # an old Git ignores -c safe.directory
+        printf '[safe]\n\tdirectory = *\n' > "$safe_home/.gitconfig"
+        checked_out_sha="$(HOME="$safe_home" git -c safe.directory='*' rev-parse HEAD)"
+        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+          echo "::error::git rev-parse HEAD did not produce a full commit SHA: $checked_out_sha"
+          exit 1
+        fi
+        printf 'checked-out SHA: %s\n' "$checked_out_sha"
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with:
+        python-version: '3.12'
+    - name: Install the declared build backend
+      run: python -m pip install uv_build==0.11.33
+    - name: Check the source archive and the installed wheel
+      env:
+        PIP_NO_INDEX: '1'
+        UV_OFFLINE: '1'
+        PYTHONDONTWRITEBYTECODE: '1'
+      run: python scripts/check_dist.py
+  status-timeouts:
+    name: Status checks that time out
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ inputs.target_ref }}
+        persist-credentials: false
+    - name: Provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        safe_home="$(mktemp -d)"  # an old Git ignores -c safe.directory
+        printf '[safe]\n\tdirectory = *\n' > "$safe_home/.gitconfig"
+        checked_out_sha="$(HOME="$safe_home" git -c safe.directory='*' rev-parse HEAD)"
+        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+          echo "::error::git rev-parse HEAD did not produce a full commit SHA: $checked_out_sha"
+          exit 1
+        fi
+        printf 'checked-out SHA: %s\n' "$checked_out_sha"
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with:
+        python-version: '3.12'
+    - name: Install pinned AgentProbe
+      run: python -m pip install -r requirements/requirements-agentprobe.txt
+    - name: Check that a timed-out status check never becomes a refund
+      run: python -m pytest -q examples/test_status_timeout.py
+  agentbeats:
+    name: Retained pair over A2A
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+    - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      with:
+        ref: ${{ inputs.target_ref }}
+        persist-credentials: false
+    - name: Provenance
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "tested_target_ref=${{ inputs.target_ref }}"
+        safe_home="$(mktemp -d)"  # an old Git ignores -c safe.directory
+        printf '[safe]\n\tdirectory = *\n' > "$safe_home/.gitconfig"
+        checked_out_sha="$(HOME="$safe_home" git -c safe.directory='*' rev-parse HEAD)"
+        if [[ ! "$checked_out_sha" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
+          echo "::error::git rev-parse HEAD did not produce a full commit SHA: $checked_out_sha"
+          exit 1
+        fi
+        printf 'checked-out SHA: %s\n' "$checked_out_sha"
+    - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+      with:
+        python-version: '3.12'
+    - name: Install the pinned A2A SDKs in separate environments
+      run: |
+        python -m venv "$RUNNER_TEMP/a2a"
+        "$RUNNER_TEMP/a2a/bin/python" -m pip install -r requirements/requirements-agentbeats.txt
+        python -m venv "$RUNNER_TEMP/a2a-v03"
+        "$RUNNER_TEMP/a2a-v03/bin/python" -m pip install -r requirements/requirements-agentbeats-v03.txt
+    - name: Compare the pair with direct ARB and check that a bad answer never pays
+      run: |
+        "$RUNNER_TEMP/a2a/bin/python" -m examples.agentbeats.evaluator
+        "$RUNNER_TEMP/a2a/bin/python" -m unittest -v examples.agentbeats.test_agentbeats
+    - name: Play the pair with the A2A 0.3 client
+      run: '"$RUNNER_TEMP/a2a-v03/bin/python" -m examples.agentbeats.client_v03 --participant-python
+        "$RUNNER_TEMP/a2a/bin/python"'
