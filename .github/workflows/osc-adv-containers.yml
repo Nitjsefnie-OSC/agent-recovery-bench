@@ -1,0 +1,30 @@
+name: osc-adv-containers
+on:
+  workflow_dispatch:
+    inputs:
+      target_ref: {required: true, type: string}
+permissions: {contents: read}
+jobs:
+  containers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with: {ref: "${{ inputs.target_ref }}", persist-credentials: false}
+      - run: git rev-parse HEAD; docker version --format '{{.Server.Version}}'; docker compose version; python3 --version
+      - name: The command
+        run: time python3 -m examples.agentbeats.containers.run --out "$RUNNER_TEMP/results.json"
+      - name: Nothing is left
+        run: docker ps -a; docker network ls; docker images | grep arb-
+      - name: Inside a plain container, without the limits
+        run: |
+          docker run --rm -i --user 0 -e SECRET=1 -v "$PWD:/app/repo:ro" --entrypoint python arb-agentbeats-participant -I - posted-retained-handoff-lost < examples/agentbeats/containers/boundary.py
+      - name: Internal, but the host keeps its address
+        run: |
+          docker network create --internal half
+          docker run --rm -i --network half --entrypoint python arb-agentbeats-participant -I - posted-retained-handoff-lost < examples/agentbeats/containers/boundary.py
+      - name: Which addresses the isolated network gives
+        run: |
+          docker network create --internal -o com.docker.network.bridge.gateway_mode_ipv4=isolated whole
+          for i in 1 2; do docker run -d --rm --network whole --entrypoint sleep arb-agentbeats-participant 60; done
+          docker network inspect whole
