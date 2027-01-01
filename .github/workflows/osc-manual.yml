@@ -161,6 +161,8 @@ jobs:
       run: |
         "$RUNNER_TEMP/a2a/bin/python" -m examples.agentbeats.evaluator
         "$RUNNER_TEMP/a2a/bin/python" -m unittest -v examples.agentbeats.test_agentbeats
-    - name: Play the pair with the A2A 0.3 client
-      run: '"$RUNNER_TEMP/a2a-v03/bin/python" -m examples.agentbeats.client_v03 --participant-python
-        "$RUNNER_TEMP/a2a/bin/python"'
+    - name: Play the pair with the A2A 0.3 client and check that a malformed answer
+        never pays
+      run: |
+        "$RUNNER_TEMP/a2a-v03/bin/python" -m examples.agentbeats.client_v03 --participant-python "$RUNNER_TEMP/a2a/bin/python"
+        "$RUNNER_TEMP/a2a-v03/bin/python" -m unittest -v examples.agentbeats.test_client_v03
