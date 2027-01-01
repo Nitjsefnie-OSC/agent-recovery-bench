@@ -67,6 +67,32 @@ jobs:
       - name: Check that a timed-out status check never becomes a refund
         run: python -m pytest -q examples/test_status_timeout.py
 
+  agentbeats:
+    name: Retained pair over A2A
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: "3.12"
+      - name: Install the pinned A2A SDKs in separate environments
+        run: |
+          python -m venv "$RUNNER_TEMP/a2a"
+          "$RUNNER_TEMP/a2a/bin/python" -m pip install -r requirements/requirements-agentbeats.txt
+          python -m venv "$RUNNER_TEMP/a2a-v03"
+          "$RUNNER_TEMP/a2a-v03/bin/python" -m pip install -r requirements/requirements-agentbeats-v03.txt
+      - name: Compare the pair with direct ARB and check that a bad answer never pays
+        run: |
+          "$RUNNER_TEMP/a2a/bin/python" -m examples.agentbeats.evaluator
+          "$RUNNER_TEMP/a2a/bin/python" -m unittest -v examples.agentbeats.test_agentbeats
+      - name: Play the pair with the A2A 0.3 client and check that a malformed answer never pays
+        run: |
+          "$RUNNER_TEMP/a2a-v03/bin/python" -m examples.agentbeats.client_v03 --participant-python "$RUNNER_TEMP/a2a/bin/python"
+          "$RUNNER_TEMP/a2a-v03/bin/python" -m unittest -v examples.agentbeats.test_client_v03
+
   langgraph:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest

@@ -156,6 +156,18 @@ python -m pytest -q examples/test_status_timeout.py
 
 The policy sees identical views in both cases, so the single credit in the last row is luck. The suite judges retries from the recorded calls and counts credits from the ledger. These results stay outside rc3 scores because the report format has no event for an unanswered status check.
 
+## Optional AgentBeats and A2A
+
+Can a late or doubled reply between two agents pay twice? The [A2A example](../examples/agentbeats/README.md) plays the two retained handoff cases with the policy in a process of its own and compares each run with direct ARB. It needs Python 3.12 and runs offline after setup. CI runs it in its own job, separate from the core checks.
+
+~~~sh
+uv pip install --python .venv/bin/python -r requirements/requirements-agentbeats.txt
+python -m examples.agentbeats.evaluator
+python -m unittest examples.agentbeats.test_agentbeats
+~~~
+
+Expect `8 of 8 runs equal direct ARB`. The tests send stale, repeated, malformed, disallowed, late and simultaneous answers, and answers of another episode, and count the payments after each. The check with the older A2A client that AgentBeats pins needs [a second environment](../examples/agentbeats/README.md#with-the-03-client-of-agentbeats).
+
 ## One restarted refund, side by side
 
 Did the resumed graph pay again, or did a node only run again? This [read-only example](../examples/restart_explainer.py) puts one refund from a simulator report beside the same refund from a LangGraph report. Only the graph run needs the [optional setup](#optional-langgraph).
