@@ -516,6 +516,7 @@ Include the [feature ID](https://github.com/ankitgoelcmu/agent-recovery-bench/is
 - [Bluefold](INTEROPERABILITY.md) compares two $42 refund traces with the same payout and different recovery grades.
 - [Nidhipati](INTEROPERABILITY.md#interoperability-with-nidhipati) uses signed receipts to distinguish a suppressed retry from a duplicate refund across [four traces](https://github.com/ankitgoelcmu/agent-recovery-bench/issues/2#issuecomment-8134286347).
 - [AgentProbe](TESTING.md#optional-agentprobe) times out the status check after a lost refund reply and catches a policy that refunds again without an answer.
+- [AgentBeats](../examples/agentbeats/README.md) plays the two retained handoff cases over A2A, on your computer only, and compares them with direct ARB.
 
 ## Documentation
 
