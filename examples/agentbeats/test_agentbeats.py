@@ -8,7 +8,9 @@ import contextlib
 import io
 import json
 import logging
+import os
 import socket
+import tempfile
 import unittest
 from contextlib import asynccontextmanager, closing
 from unittest import mock
@@ -23,7 +25,7 @@ from arb_recovery_lab.engine import Session
 from arb_recovery_lab.examples.agent_pair import PAIR, SCRIPTS
 from arb_recovery_lab.policies import builtin
 from examples.agentbeats import evaluator
-from examples.agentbeats.containers import evaluate, faulty
+from examples.agentbeats.containers import evaluate, faulty, run as containers
 from examples.agentbeats.participant import Participant, application
 
 
@@ -253,6 +255,44 @@ class Containers(unittest.IsolatedAsyncioTestCase):
             finally:
                 server.should_exit = True
                 await task
+
+
+class Isolation(unittest.TestCase):
+    """The command of ``containers/`` with each call of Compose replaced."""
+
+    def play(self, seen_by):
+        """Run the command while each container reports the limits in ``seen_by``, and give the calls of Compose."""
+        calls = []
+
+        def compose(*arguments, stdin=None, **options):
+            calls.append(arguments)
+            service = next((name for name in (*containers.PARTICIPANTS, "evaluator") if name in arguments), None)
+            return mock.Mock(stdout=json.dumps(seen_by[service]) if stdin else containers.EXPECTED.read_text("utf-8"))
+
+        printed = io.StringIO()
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(containers, "compose", compose), \
+                mock.patch("sys.argv", ["run", "--out", f"{folder}/results.json"]), contextlib.redirect_stdout(printed):
+            code = containers.main()
+            written = os.listdir(folder)
+        return code, calls, printed.getvalue(), written
+
+    def test_a_failed_check_ends_the_command_before_any_case(self):
+        held = dict.fromkeys(("no outside address", *containers.HELD_BY_EVALUATOR), True)
+        sound = dict.fromkeys(containers.PARTICIPANTS, held) | {
+            "evaluator": held | dict.fromkeys(containers.HELD_BY_EVALUATOR, False)}
+        for service, seen, named in (
+                ("safe", held | {"no outside address": False}, "no outside address"),
+                ("faulty", held | {"no file with a case": False}, "no file with a case"),
+                ("evaluator", held, "evaluator"),
+                ("evaluator", dict.fromkeys(held, False), "no outside address")):
+            with self.subTest(service=service, seen=seen):
+                code, calls, printed, written = self.play(sound | {service: seen})
+                self.assertEqual((code, written), (1, []))
+                self.assertIn(named, printed.splitlines()[-1])
+                checks = [call for call in calls if "-I" in call]
+                self.assertIn(service, checks[-1], "no check after the failed one")
+                self.assertEqual([call for call in calls if call[0] == "run" and call not in checks], [], "no case is played")
+                self.assertEqual([call for call in calls if "down" in call], [calls[-1]], "taken down once, at the end")
 
 
 class Command(unittest.TestCase):

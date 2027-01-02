@@ -54,7 +54,7 @@ As two processes of one user, nothing stops a participant from reading the cases
 python3 -m examples.agentbeats.containers.run
 ~~~
 
-Expect `every limit holds` for each participant, `8 of 8 runs equal direct ARB` and exit 0. The containers and their network are removed at the end, the images stay.
+Expect `every limit holds` for each participant, `8 of 8 runs equal direct ARB` and exit 0. A limit that does not hold ends the command with exit 1 before any case is played. The containers and their network are removed at the end, the images stay.
 
 [`compose.yaml`](containers/compose.yaml) sets the limits, and [`boundary.py`](containers/boundary.py) checks them from inside each participant's container:
 

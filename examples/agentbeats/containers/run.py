@@ -32,16 +32,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, help="new file for the results as JSON")
     args = parser.parse_args()
-    problems = []
     compose("--profile", "evaluator", "build", timeout=900)
     try:
         compose("up", "--detach", "--wait", "--wait-timeout", "90", *PARTICIPANTS)
         for service in PARTICIPANTS:
-            broken = boundary("exec", "-T", service, "python")
-            print(f"{service:11} " + (f"LIMIT BROKEN: {', '.join(sorted(broken))}" if broken else "every limit holds"))
-            problems += broken
+            if broken := boundary("exec", "-T", service, "python"):
+                print(f"{service:11} LIMIT BROKEN: {', '.join(sorted(broken))}. No case was played")
+                return 1
+            print(f"{service:11} every limit holds")
         if (found := boundary("run", "--rm", "-T", "--entrypoint", "python", "evaluator")) != HELD_BY_EVALUATOR:
-            problems.append(f"The check gave {sorted(found)} for the evaluator")
+            print(f"evaluator   UNEXPECTED: {sorted(found)} do not hold, not {sorted(HELD_BY_EVALUATOR)}. No case was played")
+            return 1
         output = compose("run", "--rm", "-T", "evaluator", stdout=subprocess.PIPE).stdout
     finally:
         compose("--profile", "evaluator", "down", "--timeout", "1", "--remove-orphans")
@@ -55,12 +56,11 @@ def main():
     for run in results["faults"]:
         print(f"{run['fault']:11} {run['case']:29} {run['completion']} payments added={run['payments_added']} "
               f"({run['reason']})")
-    if results != json.loads(EXPECTED.read_text(encoding="utf-8")):
-        problems.append(f"The results differ from {EXPECTED.name}")
     print(f"{sum(run['equal'] for run in results['runs'])} of {len(results['runs'])} runs equal direct ARB")
-    for problem in problems:
-        print(f"Problem: {problem}")
-    return 1 if problems else 0
+    if results != json.loads(EXPECTED.read_text(encoding="utf-8")):
+        print(f"Problem: The results differ from {EXPECTED.name}")
+        return 1
+    return 0
 
 
 if __name__ == "__main__":
